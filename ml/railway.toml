@@ -1,0 +1,8 @@
+# Railway Configuration
+# This file tells Railway how to run your Python Flask app
+
+[build]
+builder = "nixpacks"
+
+[deploy]
+startCommand = "python server.py"

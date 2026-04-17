@@ -1,0 +1,313 @@
+import { NextRequest, NextResponse } from "next/server"
+
+// ---------------------------------------------------------------------------
+// ML Server URL — the persistent Python server started via `python ml/server.py`
+// ---------------------------------------------------------------------------
+const ML_SERVER_URL = process.env.ML_SERVER_URL || "http://127.0.0.1:5001"
+
+// ---------------------------------------------------------------------------
+// Disease info database (recommendations shown to the user)
+// ---------------------------------------------------------------------------
+// Only include diseases the model actually detects (labels.txt: healthy, lupus, ringworm, scalp_infections)
+const diseaseDatabase: Record<string, {
+  description: string
+  reassurance: string
+  dietRecommendations: string[]
+  lifestyleTips: string[]
+  whenToConsultDoctor: string
+}> = {
+  "Healthy": {
+    description: "Your skin appears healthy. No obvious concerning skin condition was detected.",
+    reassurance: "Great news! Your skin looks good. Keep up your current skincare routine.",
+    dietRecommendations: [
+      "Maintain a balanced diet with fruits and vegetables",
+      "Stay hydrated throughout the day",
+      "Include healthy fats like nuts and olive oil",
+    ],
+    lifestyleTips: [
+      "Use sunscreen daily and reapply when outdoors",
+      "Keep a simple skincare routine and avoid harsh products",
+      "Monitor your skin for new or changing spots",
+    ],
+    whenToConsultDoctor: "If you have persistent itching, pain, bleeding, rapid changes in a spot/mole, or symptoms that don't improve within 1–2 weeks.",
+  },
+  "Lupus": {
+    description: "Signs consistent with lupus were detected. Lupus is an autoimmune condition that can cause rashes, especially with sun exposure.",
+    reassurance: "Only a clinician can confirm this diagnosis. If you suspect lupus, early evaluation helps guide appropriate care.",
+    dietRecommendations: [
+      "Focus on anti-inflammatory foods (leafy greens, berries, fatty fish)",
+      "Limit highly processed foods",
+      "Maintain adequate vitamin D as advised by a clinician",
+    ],
+    lifestyleTips: [
+      "Avoid excessive sun exposure; use broad-spectrum sunscreen",
+      "Track triggers (sun, stress) and flare patterns",
+      "Prioritize sleep and stress management",
+    ],
+    whenToConsultDoctor: "If you have recurring rashes (especially photosensitive), joint pain, fatigue, mouth ulcers, or any systemic symptoms.",
+  },
+  "Scalp Infections": {
+    description: "Signs of a scalp infection were detected. These can be caused by fungi or bacteria and may lead to scaling, itching, or redness.",
+    reassurance: "Many scalp infections are treatable. Consult a dermatologist for the right treatment plan.",
+    dietRecommendations: [
+      "Support immune health with protein and vitamin C-rich foods",
+      "Include probiotic foods if tolerated",
+      "Reduce added sugar",
+    ],
+    lifestyleTips: [
+      "Avoid sharing combs, hats, or towels",
+      "Keep scalp clean and dry; use gentle shampoos",
+      "Seek evaluation if there is hair loss or pain",
+    ],
+    whenToConsultDoctor: "If there's spreading redness, pain, pus, fever, swollen lymph nodes, or patchy hair loss.",
+  },
+  "Ringworm": {
+    description: "Signs of ringworm were detected. This is a common fungal infection causing a red, circular, itchy rash.",
+    reassurance: "Ringworm is very treatable and usually clears within 2-4 weeks with antifungal treatment.",
+    dietRecommendations: [
+      "Boost immune system with vitamin C rich foods",
+      "Include garlic which has natural antifungal properties",
+      "Eat probiotic foods to support healthy bacteria",
+      "Reduce sugar intake which can feed fungal growth",
+    ],
+    lifestyleTips: [
+      "Keep the affected area clean and dry",
+      "Don't share towels, clothing, or personal items",
+      "Wash hands thoroughly after touching the rash",
+      "Wear loose, breathable clothing",
+      "Complete full course of antifungal treatment",
+    ],
+    whenToConsultDoctor: "If the rash doesn't improve after 2 weeks of treatment, spreads significantly, appears on the scalp, or shows signs of bacterial infection.",
+  },
+}
+
+// Skin type advice database
+const skinTypeDatabase: Record<string, {
+  skinType: string
+  description: string
+  dietRecommendations: string[]
+  skincareRoutine: string[]
+  productRecommendations: string[]
+}> = {
+  "Dry": {
+    skinType: "Dry",
+    description: "Dry skin lacks moisture and natural oils, often feeling tight, rough, or flaky. It may appear dull and can be more prone to fine lines.",
+    dietRecommendations: [
+      "Drink at least 8-10 glasses of water daily to stay hydrated",
+      "Eat foods rich in omega-3 fatty acids (salmon, walnuts, flaxseed)",
+      "Include avocados, olive oil, and nuts for healthy fats",
+      "Eat vitamin E rich foods (almonds, sunflower seeds, spinach)",
+      "Add sweet potatoes and carrots for beta-carotene",
+    ],
+    skincareRoutine: [
+      "Morning: Gentle cream cleanser → Hydrating toner → Hyaluronic acid serum → Rich moisturizer → Sunscreen SPF 30+",
+      "Evening: Oil-based cleanser → Cream cleanser → Nourishing serum (with ceramides) → Night cream or sleeping mask",
+      "Weekly: Gentle exfoliation (1-2 times) with lactic acid or enzyme peel",
+      "Apply moisturizer on slightly damp skin to lock in hydration",
+    ],
+    productRecommendations: [
+      "Cleanser: CeraVe Hydrating Facial Cleanser or Cetaphil Gentle Skin Cleanser",
+      "Serum: The Ordinary Hyaluronic Acid 2% + B5",
+      "Moisturizer: CeraVe Moisturizing Cream or Neutrogena Hydro Boost Gel-Cream",
+      "Sunscreen: La Roche-Posay Anthelios Melt-in Milk SPF 60",
+      "Treatment: The Ordinary Natural Moisturizing Factors + HA",
+    ],
+  },
+  "Oily": {
+    skinType: "Oily",
+    description: "Oily skin produces excess sebum, giving it a shiny or greasy appearance. It is more prone to enlarged pores, blackheads, and acne breakouts.",
+    dietRecommendations: [
+      "Eat a low-glycemic diet (whole grains, legumes, vegetables)",
+      "Reduce dairy intake which can trigger excess oil production",
+      "Include zinc-rich foods (pumpkin seeds, chickpeas, lentils)",
+      "Eat antioxidant-rich berries and green leafy vegetables",
+      "Drink green tea which has anti-inflammatory properties",
+    ],
+    skincareRoutine: [
+      "Morning: Gel or foaming cleanser → Alcohol-free toner → Lightweight serum (niacinamide) → Oil-free moisturizer → Sunscreen SPF 30+",
+      "Evening: Micellar water or oil cleanser → Gel cleanser → BHA/Salicylic acid treatment → Lightweight gel moisturizer",
+      "Weekly: Clay mask (1-2 times) to absorb excess oil",
+      "Blotting papers during the day to manage shine without disrupting makeup",
+    ],
+    productRecommendations: [
+      "Cleanser: La Roche-Posay Effaclar Purifying Foaming Gel or CeraVe Foaming Facial Cleanser",
+      "Serum: The Ordinary Niacinamide 10% + Zinc 1%",
+      "Moisturizer: Neutrogena Oil-Free Moisture or La Roche-Posay Effaclar Mat",
+      "Sunscreen: EltaMD UV Clear Broad-Spectrum SPF 46",
+      "Treatment: Paula's Choice 2% BHA Liquid Exfoliant",
+    ],
+  },
+  "Normal": {
+    skinType: "Normal",
+    description: "Normal skin is well-balanced — not too oily or too dry. It has a smooth texture, small pores, and a healthy glow with minimal sensitivity.",
+    dietRecommendations: [
+      "Maintain a balanced diet rich in fruits and vegetables",
+      "Stay well hydrated with water and herbal teas",
+      "Include healthy fats from nuts, seeds, and olive oil",
+      "Eat collagen-supporting foods (citrus fruits, berries, bone broth)",
+      "Limit sugar and processed foods to maintain skin health",
+    ],
+    skincareRoutine: [
+      "Morning: Gentle cleanser → Toner (optional) → Antioxidant serum (vitamin C) → Moisturizer → Sunscreen SPF 30+",
+      "Evening: Gentle cleanser → Serum (retinol or peptides) → Moisturizer",
+      "Weekly: Exfoliate 1-2 times with AHA or gentle scrub",
+      "Focus on maintaining your skin's natural balance — don't over-treat",
+    ],
+    productRecommendations: [
+      "Cleanser: CeraVe Hydrating Cleanser or Cetaphil Daily Facial Cleanser",
+      "Serum: The Ordinary Vitamin C Suspension 23% + HA Spheres 2%",
+      "Moisturizer: CeraVe Daily Moisturizing Lotion or Cetaphil Moisturizing Lotion",
+      "Sunscreen: Supergoop Unseen Sunscreen SPF 40",
+      "Treatment: The Ordinary Retinol 0.5% in Squalane (evening use)",
+    ],
+  },
+}
+
+// ---------------------------------------------------------------------------
+// Label canonicalization
+// ---------------------------------------------------------------------------
+function canonicalizeDisease(label: string): string {
+  const c = label.trim().toLowerCase().replace(/[_\s]+/g, " ")
+  if (c === "healthy") return "Healthy"
+  if (c === "lupus") return "Lupus"
+  if (c === "ringworm") return "Ringworm"
+  if (c.includes("scalp")) return "Scalp Infections"
+  return label.trim()
+}
+
+function canonicalizeSkinType(label: string): string {
+  const c = label.trim().toLowerCase()
+  if (c === "dry") return "Dry"
+  if (c === "oily") return "Oily"
+  if (c === "normal") return "Normal"
+  return label.trim()
+}
+
+// ---------------------------------------------------------------------------
+// Confidence threshold — below this, we mark the prediction as uncertain
+// ---------------------------------------------------------------------------
+const CONFIDENCE_THRESHOLD = 0.40 // 40%
+
+// ---------------------------------------------------------------------------
+// POST handler
+// ---------------------------------------------------------------------------
+export async function POST(request: NextRequest) {
+  try {
+    const formData = await request.formData()
+    const image = formData.get("image") as File | null
+
+    if (!image) {
+      return NextResponse.json({ error: "No image provided" }, { status: 400 })
+    }
+    if (!image.type.startsWith("image/")) {
+      return NextResponse.json(
+        { error: "Invalid file type. Please upload an image." },
+        { status: 400 },
+      )
+    }
+
+    // Forward image to the persistent Python ML server
+    const mlForm = new FormData()
+    mlForm.append("image", image)
+
+    let mlResponse: Response
+    try {
+      mlResponse = await fetch(`${ML_SERVER_URL}/predict`, {
+        method: "POST",
+        body: mlForm,
+      })
+    } catch (err) {
+      console.error("ML server unreachable:", err)
+      return NextResponse.json(
+        {
+          error:
+            "ML prediction server is not running. Start it with: python ml/server.py",
+        },
+        { status: 503 },
+      )
+    }
+
+    if (!mlResponse.ok) {
+      const errText = await mlResponse.text()
+      console.error("ML server error:", errText)
+      return NextResponse.json(
+        { error: "ML prediction failed. Check the ML server logs." },
+        { status: 500 },
+      )
+    }
+
+    const mlData = (await mlResponse.json()) as {
+      disease?: {
+        label: string
+        confidence: number
+        top: { label: string; confidence: number }[]
+        inference_ms: number
+      }
+      skin_type?: {
+        label: string
+        confidence: number
+        top: { label: string; confidence: number }[]
+        inference_ms: number
+      }
+    }
+
+    // --- Build disease prediction ---
+    if (!mlData.disease) {
+      return NextResponse.json(
+        { error: "Disease model did not return a prediction." },
+        { status: 500 },
+      )
+    }
+
+    const rawDiseaseConf = mlData.disease.confidence // 0.0 - 1.0
+    const diseaseIsUncertain = rawDiseaseConf < CONFIDENCE_THRESHOLD
+
+    const diseaseLabel = diseaseIsUncertain
+      ? "Healthy"
+      : canonicalizeDisease(mlData.disease.label)
+    const diseaseConf = Math.round(rawDiseaseConf * 1000) / 10 // 0-100%
+    const diseaseInfo = diseaseDatabase[diseaseLabel] || diseaseDatabase["Healthy"]
+
+    const response: Record<string, unknown> = {
+      success: true,
+      prediction: {
+        disease: diseaseLabel,
+        confidence: diseaseConf,
+        isUncertain: diseaseIsUncertain,
+        description: diseaseInfo.description,
+        reassurance: diseaseInfo.reassurance,
+        dietRecommendations: diseaseInfo.dietRecommendations,
+        lifestyleTips: diseaseInfo.lifestyleTips,
+        whenToConsultDoctor: diseaseInfo.whenToConsultDoctor,
+      },
+    }
+
+    // --- Build skin type prediction (if available) ---
+    if (mlData.skin_type) {
+      const skinLabel = canonicalizeSkinType(mlData.skin_type.label)
+      const skinConf = Math.round(mlData.skin_type.confidence * 1000) / 10
+      const skinIsUncertain = mlData.skin_type.confidence < CONFIDENCE_THRESHOLD
+      const skinInfo = skinTypeDatabase[skinLabel] || null
+
+      if (skinInfo) {
+        response.skinType = {
+          type: skinInfo.skinType,
+          confidence: skinConf,
+          isUncertain: skinIsUncertain,
+          description: skinInfo.description,
+          dietRecommendations: skinInfo.dietRecommendations,
+          skincareRoutine: skinInfo.skincareRoutine,
+          productRecommendations: skinInfo.productRecommendations,
+        }
+      }
+    }
+
+    return NextResponse.json(response)
+  } catch (error) {
+    console.error("Prediction error:", error)
+    return NextResponse.json(
+      { error: "An error occurred while processing your image. Please try again." },
+      { status: 500 },
+    )
+  }
+}
