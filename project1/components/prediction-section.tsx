@@ -43,6 +43,16 @@ export function PredictionSection() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
 
+  // Callback ref: React calls this when the <video> DOM node mounts/unmounts.
+  // This guarantees the element exists when we attach the camera stream.
+  const videoCallbackRef = useCallback((node: HTMLVideoElement | null) => {
+    (videoRef as React.MutableRefObject<HTMLVideoElement | null>).current = node
+    if (node && streamRef.current) {
+      node.srcObject = streamRef.current
+      node.play().catch(() => {})
+    }
+  }, [])
+
   const handleDrag = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     e.stopPropagation()
@@ -187,10 +197,19 @@ export function PredictionSection() {
         stream = await navigator.mediaDevices.getUserMedia({ video: true })
       }
       streamRef.current = stream
-      // Set active first so the <video> element mounts in the DOM,
-      // then the useEffect below will attach the stream to it.
+      // Set active so the <video> element mounts in the DOM.
+      // The videoCallbackRef will attach the stream when the element appears.
       setIsCameraActive(true)
       setError(null)
+
+      // Safety net: if the callback ref already fired before the stream was
+      // stored, retry attachment after React has committed the DOM.
+      requestAnimationFrame(() => {
+        if (videoRef.current && streamRef.current && !videoRef.current.srcObject) {
+          videoRef.current.srcObject = streamRef.current
+          videoRef.current.play().catch(() => {})
+        }
+      })
     } catch (err) {
       const e = err as DOMException
       if (e.name === "NotAllowedError") {
@@ -240,14 +259,6 @@ export function PredictionSection() {
       setError("Camera not ready yet. Please wait a moment and try again.")
     }
   }
-
-  // Attach the camera stream to the <video> element once it mounts
-  useEffect(() => {
-    if (isCameraActive && streamRef.current && videoRef.current) {
-      videoRef.current.srcObject = streamRef.current
-      videoRef.current.play().catch(() => {})
-    }
-  }, [isCameraActive])
 
   // Stop camera when switching away from camera tab
   useEffect(() => {
@@ -349,7 +360,7 @@ export function PredictionSection() {
                       {isCameraActive ? (
                         <div className="relative">
                           <video
-                            ref={videoRef}
+                            ref={videoCallbackRef}
                             autoPlay
                             playsInline
                             muted
@@ -486,21 +497,23 @@ export function PredictionSection() {
                       <div className="p-4 rounded-2xl bg-gradient-to-br from-primary/8 to-primary/3 border border-primary/10">
                         <p className="text-xs text-muted-foreground mb-1 uppercase tracking-wider font-medium">Detected Skin Type</p>
                         <p className="text-2xl sm:text-3xl font-bold text-foreground">
-                          {skinTypeResult.isUncertain ? "Uncertain" : `${skinTypeResult.type} Skin`}
+                          {skinTypeResult.isUncertain ? "Could Not Determine" : `${skinTypeResult.type} Skin`}
                         </p>
                       </div>
-                      <div>
-                        <div className="flex justify-between mb-2">
-                          <span className="text-sm text-muted-foreground">Confidence</span>
-                          <span className="text-sm font-bold text-primary">{skinTypeResult.confidence}%</span>
+                      {!skinTypeResult.isUncertain && (
+                        <div>
+                          <div className="flex justify-between mb-2">
+                            <span className="text-sm text-muted-foreground">Confidence</span>
+                            <span className="text-sm font-bold text-primary">{skinTypeResult.confidence}%</span>
+                          </div>
+                          <Progress value={skinTypeResult.confidence} className="h-3 rounded-full" />
                         </div>
-                        <Progress value={skinTypeResult.confidence} className="h-3 rounded-full" />
-                      </div>
+                      )}
                       {skinTypeResult.isUncertain && (
                         <div className="p-3.5 rounded-xl bg-chart-4/10 border border-chart-4/20">
                           <p className="text-sm text-chart-4 flex items-center gap-2">
                             <AlertCircle className="w-4 h-4 shrink-0" />
-                            Low confidence — try uploading a clearer image of your skin in natural lighting.
+                            {skinTypeResult.description || "Please upload a clear, well-lit photo of your face or skin for accurate results."}
                           </p>
                         </div>
                       )}

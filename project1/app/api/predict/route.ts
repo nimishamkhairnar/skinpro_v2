@@ -186,9 +186,14 @@ function canonicalizeSkinType(label: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Confidence threshold — below this, we mark the prediction as uncertain
+// Confidence thresholds — below these, we mark the prediction as uncertain.
+// Disease model has 4 classes (random ≈ 25%), Skin type has 3 (random ≈ 33%).
 // ---------------------------------------------------------------------------
-const CONFIDENCE_THRESHOLD = 0.40 // 40%
+const DISEASE_CONFIDENCE_THRESHOLD = 0.55 // 55%
+const SKIN_TYPE_CONFIDENCE_THRESHOLD = 0.55 // 55%
+// If the gap between the top-1 and top-2 predictions is below this, the model
+// cannot reliably distinguish between the two, so we flag it as uncertain.
+const MIN_MARGIN = 0.12 // 12 percentage-points
 
 // ---------------------------------------------------------------------------
 // POST handler
@@ -266,7 +271,13 @@ export async function POST(request: NextRequest) {
     }
 
     const rawDiseaseConf = mlData.disease.confidence // 0.0 - 1.0
-    const diseaseIsUncertain = rawDiseaseConf < CONFIDENCE_THRESHOLD
+    // Check confidence AND margin between top-1 and top-2 predictions
+    const diseaseTop = mlData.disease.top || []
+    const diseaseMargin = diseaseTop.length >= 2
+      ? diseaseTop[0].confidence - diseaseTop[1].confidence
+      : rawDiseaseConf
+    const diseaseIsUncertain =
+      rawDiseaseConf < DISEASE_CONFIDENCE_THRESHOLD || diseaseMargin < MIN_MARGIN
 
     const diseaseLabel = diseaseIsUncertain
       ? "Healthy"
@@ -292,18 +303,26 @@ export async function POST(request: NextRequest) {
     if (mlData.skin_type) {
       const skinLabel = canonicalizeSkinType(mlData.skin_type.label)
       const skinConf = Math.round(mlData.skin_type.confidence * 1000) / 10
-      const skinIsUncertain = mlData.skin_type.confidence < CONFIDENCE_THRESHOLD
+      const skinTop = mlData.skin_type.top || []
+      const skinMargin = skinTop.length >= 2
+        ? skinTop[0].confidence - skinTop[1].confidence
+        : mlData.skin_type.confidence
+      const skinIsUncertain =
+        mlData.skin_type.confidence < SKIN_TYPE_CONFIDENCE_THRESHOLD ||
+        skinMargin < MIN_MARGIN
       const skinInfo = skinTypeDatabase[skinLabel] || null
 
       if (skinInfo) {
         response.skinType = {
-          type: skinInfo.skinType,
+          type: skinIsUncertain ? "Unknown" : skinInfo.skinType,
           confidence: skinConf,
           isUncertain: skinIsUncertain,
-          description: skinInfo.description,
-          dietRecommendations: skinInfo.dietRecommendations,
-          skincareRoutine: skinInfo.skincareRoutine,
-          productRecommendations: skinInfo.productRecommendations,
+          description: skinIsUncertain
+            ? "We couldn't confidently determine your skin type from this image. Please try again with a clear, well-lit photo of your face or skin."
+            : skinInfo.description,
+          dietRecommendations: skinIsUncertain ? [] : skinInfo.dietRecommendations,
+          skincareRoutine: skinIsUncertain ? [] : skinInfo.skincareRoutine,
+          productRecommendations: skinIsUncertain ? [] : skinInfo.productRecommendations,
         }
       }
     }
