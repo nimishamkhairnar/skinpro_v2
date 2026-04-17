@@ -17,7 +17,6 @@ Usage:
 import argparse
 import io
 import json
-import json as json_module
 import math
 import os
 import sys
@@ -231,7 +230,7 @@ def gemini_analyze(img: Image.Image) -> Optional[Dict]:
         if text.startswith("json"):
             text = text[4:].strip()
 
-        result = json_module.loads(text)
+        result = json.loads(text)
         print(f"  [gemini] Result: {result}")
         return result
     except Exception as e:
@@ -259,6 +258,7 @@ def create_app(
             "status": "ok",
             "disease_model": disease_model is not None,
             "skin_type_model": skin_type_model is not None,
+            "gemini_enabled": gemini_model is not None,
         })
 
     @app.route("/predict", methods=["POST"])
