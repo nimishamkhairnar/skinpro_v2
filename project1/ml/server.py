@@ -174,16 +174,14 @@ Rules for disease: must be exactly one of: "healthy", "lupus", "ringworm", "scal
 
 
 def init_gemini():
-    """Initialize Gemini model at startup if API key is available."""
+    """Initialize Gemini client at startup if API key is available."""
     global gemini_model
     if not GEMINI_API_KEY:
         print("  [gemini] No GEMINI_API_KEY set — AI enhancement disabled")
         return
     try:
-        import google.generativeai as genai
-        genai.configure(api_key=GEMINI_API_KEY)
-        gemini_model = genai.GenerativeModel("gemini-2.0-flash")
-        # Quick connectivity test
+        from google import genai
+        gemini_model = genai.Client(api_key=GEMINI_API_KEY)
         print("  [gemini] Gemini AI enhancement enabled (gemini-2.0-flash)")
     except Exception as e:
         print(f"  [gemini] Failed to initialize: {e}")
@@ -195,7 +193,7 @@ def gemini_analyze(img: Image.Image) -> Optional[Dict]:
     if not gemini_model:
         return None
     try:
-        import google.generativeai as genai
+        from google.genai import types
 
         # Convert PIL image to JPEG bytes
         buf = io.BytesIO()
@@ -209,12 +207,13 @@ def gemini_analyze(img: Image.Image) -> Optional[Dict]:
         img_rgb.save(buf, format="JPEG", quality=80)
         image_bytes = buf.getvalue()
 
-        response = gemini_model.generate_content(
-            [
+        response = gemini_model.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=[
                 GEMINI_PROMPT,
-                {"mime_type": "image/jpeg", "data": image_bytes},
+                types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
             ],
-            generation_config=genai.GenerationConfig(
+            config=types.GenerateContentConfig(
                 temperature=0.1,
                 max_output_tokens=200,
             ),
