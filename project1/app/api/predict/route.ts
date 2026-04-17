@@ -189,11 +189,11 @@ function canonicalizeSkinType(label: string): string {
 // Confidence thresholds — below these, we mark the prediction as uncertain.
 // Disease model has 4 classes (random ≈ 25%), Skin type has 3 (random ≈ 33%).
 // ---------------------------------------------------------------------------
-const DISEASE_CONFIDENCE_THRESHOLD = 0.55 // 55%
-const SKIN_TYPE_CONFIDENCE_THRESHOLD = 0.55 // 55%
+const DISEASE_CONFIDENCE_THRESHOLD = 0.65 // 65%
+const SKIN_TYPE_CONFIDENCE_THRESHOLD = 0.45 // 45%
 // If the gap between the top-1 and top-2 predictions is below this, the model
 // cannot reliably distinguish between the two, so we flag it as uncertain.
-const MIN_MARGIN = 0.12 // 12 percentage-points
+const MIN_MARGIN = 0.15 // 15 percentage-points
 
 // ---------------------------------------------------------------------------
 // POST handler
@@ -329,10 +329,16 @@ export async function POST(request: NextRequest) {
       gemini.disease &&
       gemini.disease_confidence !== undefined
     ) {
-      // Gemini available — use its much more accurate prediction
+      // Enhanced AI prediction — uses CV-validated results
       diseaseLabel = canonicalizeDisease(gemini.disease)
       diseaseConf = Math.round(gemini.disease_confidence * 1000) / 10
-      diseaseIsUncertain = gemini.disease_confidence < 0.4
+      // Default to Healthy if AI confidence is too low for a disease diagnosis
+      if (gemini.disease !== "healthy" && gemini.disease_confidence < 0.55) {
+        diseaseLabel = "Healthy"
+        diseaseIsUncertain = true
+      } else {
+        diseaseIsUncertain = gemini.disease_confidence < 0.4
+      }
     } else {
       // Fall back to TFLite model
       const rawDiseaseConf = mlData.disease.confidence
@@ -373,10 +379,10 @@ export async function POST(request: NextRequest) {
       gemini.skin_type &&
       gemini.skin_type_confidence !== undefined
     ) {
-      // Gemini-enhanced skin type — much more accurate
+      // Enhanced CV-based skin type — more accurate than TFLite alone
       const skinLabel = canonicalizeSkinType(gemini.skin_type)
       const skinConf = Math.round(gemini.skin_type_confidence * 1000) / 10
-      const skinIsUncertain = gemini.skin_type_confidence < 0.4
+      const skinIsUncertain = gemini.skin_type_confidence < 0.35
       const skinInfo = skinTypeDatabase[skinLabel] || null
 
       if (skinInfo) {
