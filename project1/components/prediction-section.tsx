@@ -110,7 +110,7 @@ export function PredictionSection() {
         formData.append("image", blob, "capture.jpg")
       }
       
-      const res = await fetch("https://skinprov2-production.up.railway.app/predict", {
+      const res = await fetch("/api/predict", {
         method: "POST",
         body: formData,
       })
@@ -161,16 +161,49 @@ export function PredictionSection() {
 
   const startCamera = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: "environment" } 
-      })
+      // Camera API requires HTTPS (or localhost)
+      if (
+        typeof window !== "undefined" &&
+        window.location.protocol !== "https:" &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+      ) {
+        setError("Camera requires a secure connection (HTTPS). Please access this site via HTTPS.")
+        return
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setError("Camera is not supported in this browser. Please use a modern browser like Chrome, Firefox, or Safari.")
+        return
+      }
+
+      // Try rear camera first, fall back to any camera
+      let stream: MediaStream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ 
+          video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } 
+        })
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true })
+      }
       streamRef.current = stream
       if (videoRef.current) {
         videoRef.current.srcObject = stream
+        await videoRef.current.play().catch(() => {})
       }
       setIsCameraActive(true)
-    } catch {
-      alert("Unable to access camera. Please check permissions.")
+      setError(null)
+    } catch (err) {
+      const e = err as DOMException
+      if (e.name === "NotAllowedError") {
+        setError("Camera access was denied. Please allow camera permission in your browser settings and try again.")
+      } else if (e.name === "NotFoundError") {
+        setError("No camera found on this device.")
+      } else if (e.name === "NotReadableError" || e.name === "AbortError") {
+        setError("Camera is in use by another application. Please close other apps using the camera and try again.")
+      } else {
+        setError("Unable to access camera. Please check permissions and ensure you are using HTTPS.")
+      }
     }
   }
 
@@ -183,21 +216,39 @@ export function PredictionSection() {
   }
 
   const captureImage = () => {
-    if (videoRef.current) {
+    if (videoRef.current && videoRef.current.videoWidth > 0 && videoRef.current.videoHeight > 0) {
       const canvas = document.createElement("canvas")
       canvas.width = videoRef.current.videoWidth
       canvas.height = videoRef.current.videoHeight
       const ctx = canvas.getContext("2d")
       if (ctx) {
         ctx.drawImage(videoRef.current, 0, 0)
-        const dataUrl = canvas.toDataURL("image/jpeg")
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.9)
+        // Convert canvas to File for direct upload
+        canvas.toBlob((blob) => {
+          if (blob) {
+            const file = new File([blob], "camera-capture.jpg", { type: "image/jpeg" })
+            setImageFile(file)
+          }
+        }, "image/jpeg", 0.9)
         setImage(dataUrl)
         setResult(null)
+        setSkinTypeResult(null)
+        setError(null)
         stopCamera()
         setActiveTab("upload")
       }
+    } else {
+      setError("Camera not ready yet. Please wait a moment and try again.")
     }
   }
+
+  // Stop camera when switching away from camera tab
+  useEffect(() => {
+    if (activeTab !== "camera" && isCameraActive) {
+      stopCamera()
+    }
+  }, [activeTab])
 
   useEffect(() => {
     return () => {
@@ -334,6 +385,12 @@ export function PredictionSection() {
                             <Camera className="w-4 h-4" />
                             Start Camera
                           </Button>
+                          {error && (
+                            <div className="mt-4 p-4 rounded-2xl bg-destructive/10 border border-destructive/20 flex items-start gap-3">
+                              <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
+                              <p className="text-sm text-destructive text-left">{error}</p>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

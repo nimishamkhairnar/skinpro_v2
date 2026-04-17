@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 
 // ---------------------------------------------------------------------------
 // ML Server URL — the persistent Python server started via `python ml/server.py`
+// In production, set the ML_SERVER_URL environment variable to point to your
+// deployed ML server (e.g., on Railway: https://your-app.railway.app)
 // ---------------------------------------------------------------------------
 const ML_SERVER_URL = process.env.ML_SERVER_URL || "http://127.0.0.1:5001"
 
@@ -212,16 +214,20 @@ export async function POST(request: NextRequest) {
 
     let mlResponse: Response
     try {
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 30000)
       mlResponse = await fetch(`${ML_SERVER_URL}/predict`, {
         method: "POST",
         body: mlForm,
+        signal: controller.signal,
       })
+      clearTimeout(timeout)
     } catch (err) {
       console.error("ML server unreachable:", err)
       return NextResponse.json(
         {
           error:
-            "ML prediction server is not running. Start it with: python ml/server.py",
+            "AI prediction service is temporarily unavailable. Please try again in a moment.",
         },
         { status: 503 },
       )
