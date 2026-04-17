@@ -10,7 +10,6 @@ node_modules/
 /out
 /build
 /.next
-*.tflite
 .env.local
 .env.production.local
 .env.development.local
