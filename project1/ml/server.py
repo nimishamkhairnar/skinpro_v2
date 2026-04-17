@@ -185,20 +185,21 @@ def detect_skin(img: Image.Image) -> dict:
 
         # Skin-tone mask (generous range covering all ethnicities)
         skin_mask = (
-            ((hue >= 0) & (hue <= 50)) |   # warm tones
-            ((hue >= 340) & (hue <= 360))   # reddish tones
+            ((hue >= 0) & (hue <= 60)) |    # warm tones (wider)
+            ((hue >= 330) & (hue <= 360))   # reddish tones
         ) & (
-            (sat >= 0.10) & (sat <= 0.75)   # some colour but not neon
+            (sat >= 0.05) & (sat <= 0.80)   # very lax saturation
         ) & (
-            (val >= 0.20)                    # not too dark (shadow)
+            (val >= 0.15)                    # not too dark (shadow)
         )
 
         total = skin_mask.size
         skin_count = int(np.sum(skin_mask))
         ratio = skin_count / total
 
-        # 15% threshold — a face/hand typically has >30% skin pixels
-        is_skin = ratio >= 0.15
+        # 8% threshold — very conservative to avoid false negatives
+        # A face/hand typically has >25% skin pixels
+        is_skin = ratio >= 0.08
         return {"is_skin": is_skin, "skin_ratio": round(ratio, 4)}
     except Exception as e:
         print(f"  [skin_detect] Error: {e}")
