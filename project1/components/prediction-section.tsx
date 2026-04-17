@@ -110,7 +110,7 @@ export function PredictionSection() {
         formData.append("image", blob, "capture.jpg")
       }
       
-      const res = await fetch("/api/predict", {
+      const res = await fetch("https://skinpro-v2.railway.app/predict", {
         method: "POST",
         body: formData,
       })
