@@ -57,3 +57,11 @@ venv/
 
 # Capacitor
 capacitor.config.json
+
+# Training Datasets (not needed for production - only trained models)
+Oily-Dry-Skin-Types/
+Skin-Disease-Detection-Team-Technophile-main/
+skin_type_clean/
+MamData800/
+MamData800__bad/
+working/
