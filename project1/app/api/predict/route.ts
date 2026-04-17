@@ -329,15 +329,15 @@ export async function POST(request: NextRequest) {
       gemini.disease &&
       gemini.disease_confidence !== undefined
     ) {
-      // Enhanced AI prediction — uses CV-validated results
+      // Enhanced AI prediction (Groq Vision primary, CV-validated)
       diseaseLabel = canonicalizeDisease(gemini.disease)
       diseaseConf = Math.round(gemini.disease_confidence * 1000) / 10
-      // Default to Healthy if AI confidence is too low for a disease diagnosis
-      if (gemini.disease !== "healthy" && gemini.disease_confidence < 0.55) {
+      // Default to Healthy if confidence is too low for a disease diagnosis
+      if (gemini.disease !== "healthy" && gemini.disease_confidence < 0.50) {
         diseaseLabel = "Healthy"
         diseaseIsUncertain = true
       } else {
-        diseaseIsUncertain = gemini.disease_confidence < 0.4
+        diseaseIsUncertain = gemini.disease_confidence < 0.35
       }
     } else {
       // Fall back to TFLite model
@@ -379,10 +379,10 @@ export async function POST(request: NextRequest) {
       gemini.skin_type &&
       gemini.skin_type_confidence !== undefined
     ) {
-      // Enhanced CV-based skin type — more accurate than TFLite alone
+      // Enhanced skin type (Groq Vision primary, CV fallback)
       const skinLabel = canonicalizeSkinType(gemini.skin_type)
       const skinConf = Math.round(gemini.skin_type_confidence * 1000) / 10
-      const skinIsUncertain = gemini.skin_type_confidence < 0.35
+      const skinIsUncertain = gemini.skin_type_confidence < 0.30
       const skinInfo = skinTypeDatabase[skinLabel] || null
 
       if (skinInfo) {
