@@ -187,10 +187,8 @@ export function PredictionSection() {
         stream = await navigator.mediaDevices.getUserMedia({ video: true })
       }
       streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play().catch(() => {})
-      }
+      // Set active first so the <video> element mounts in the DOM,
+      // then the useEffect below will attach the stream to it.
       setIsCameraActive(true)
       setError(null)
     } catch (err) {
@@ -242,6 +240,14 @@ export function PredictionSection() {
       setError("Camera not ready yet. Please wait a moment and try again.")
     }
   }
+
+  // Attach the camera stream to the <video> element once it mounts
+  useEffect(() => {
+    if (isCameraActive && streamRef.current && videoRef.current) {
+      videoRef.current.srcObject = streamRef.current
+      videoRef.current.play().catch(() => {})
+    }
+  }, [isCameraActive])
 
   // Stop camera when switching away from camera tab
   useEffect(() => {
