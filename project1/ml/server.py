@@ -179,7 +179,8 @@ def detect_skin(img: Image.Image) -> dict:
         hue[mb] = (60 * ((r[mb] - g[mb]) / diff[mb]) + 240) % 360
 
         # Saturation (0-1)
-        sat = np.where(cmax > 0, diff / cmax, 0)
+        with np.errstate(invalid='ignore'):
+            sat = np.where(cmax > 0, diff / cmax, 0)
         # Value (0-1)
         val = cmax
 
