@@ -5,4 +5,4 @@
 builder = "nixpacks"
 
 [deploy]
-startCommand = "python server.py"
+startCommand = "cd project1/ml && python server.py"
