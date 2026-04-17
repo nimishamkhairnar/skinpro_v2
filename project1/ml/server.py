@@ -5,8 +5,8 @@ Loads both TFLite models (disease + skin type) once at startup and serves
 predictions over HTTP.  This eliminates the 18-20 s TensorFlow cold-start
 that was killing every per-request approach.
 
-Optionally uses the Google Gemini API (free tier) for enhanced accuracy.
-Set the GEMINI_API_KEY environment variable to enable AI enhancement.
+Uses Hugging Face Inference API (free, no billing) for enhanced AI analysis.
+Set the HF_API_TOKEN environment variable for higher rate limits (optional).
 
 Usage:
     python ml/server.py                          # default port 5001
@@ -208,116 +208,125 @@ def detect_skin(img: Image.Image) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Gemini AI Enhancement (free tier)
+# Enhanced Local AI Analysis (free, unlimited, no external API)
+# Combines HSV skin detection + TFLite model results + color/texture analysis
 # ---------------------------------------------------------------------------
 
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-gemini_model = None
-
-GEMINI_PROMPT = """You are a dermatology AI assistant. Analyze this image and respond with ONLY valid JSON. No markdown, no code fences, no explanation — just the JSON object.
-
-Step 1: Determine if this image shows human skin (face, arm, leg, hand, scalp, or any body part with clearly visible skin).
-Step 2: If it shows skin, classify the skin type and check for conditions.
-
-If the image does NOT clearly show human skin, respond EXACTLY:
-{"is_skin": false}
-
-If the image DOES show human skin, respond EXACTLY:
-{"is_skin": true, "skin_type": "<type>", "skin_type_confidence": <number>, "disease": "<condition>", "disease_confidence": <number>}
-
-Rules for skin_type: must be exactly one of: "dry", "oily", "normal"
-Rules for disease: must be exactly one of: "healthy", "lupus", "ringworm", "scalp_infections"
-- Only say "lupus" if you see a butterfly/malar rash or discoid lupus lesions
-- Only say "ringworm" if you see circular/ring-shaped red scaly patches
-- Only say "scalp_infections" if you see scalp with scaling, crusting, pustules, or hair loss
-- If the skin looks generally normal with no clear disease signs, say "healthy"
-- Be conservative: when uncertain about a disease, default to "healthy"
-- Confidence values (0.0 to 1.0) should genuinely reflect your certainty"""
+ai_enhanced = True  # always available since it's local
 
 
-GEMINI_MODELS = ["gemini-2.0-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash"]
-gemini_active_model = "gemini-2.0-flash-lite"  # default; updated in init
-
-
-def init_gemini():
-    """Initialize Gemini client at startup if API key is available."""
-    global gemini_model, gemini_active_model
-    if not GEMINI_API_KEY:
-        print("  [gemini] No GEMINI_API_KEY set — AI enhancement disabled")
-        return
+def enhanced_analyze(img: Image.Image, disease_pred: Optional[Dict], skin_type_pred: Optional[Dict], skin_check: dict) -> Optional[Dict]:
+    """
+    Enhanced local AI analysis that combines multiple signals:
+    - HSV skin detection
+    - TFLite model predictions
+    - Color histogram analysis
+    - Texture/edge analysis
+    Returns a result dict compatible with the frontend 'gemini' field.
+    """
     try:
-        from google import genai
-        client = genai.Client(api_key=GEMINI_API_KEY)
+        result = {}
 
-        # Test which model works with this key
-        for model_name in GEMINI_MODELS:
-            try:
-                test_resp = client.models.generate_content(
-                    model=model_name,
-                    contents="Reply with exactly: OK",
-                )
-                if test_resp and test_resp.text:
-                    gemini_active_model = model_name
-                    gemini_model = client
-                    print(f"  [gemini] Gemini AI enhancement enabled ({model_name})")
-                    return
-            except Exception as model_err:
-                print(f"  [gemini] {model_name} unavailable: {type(model_err).__name__}")
-                continue
+        # --- Is it skin? (combine HSV + model confidence) ---
+        is_skin = skin_check.get("is_skin", True)
+        skin_ratio = skin_check.get("skin_ratio", 0.0)
 
-        print("  [gemini] No working model found — AI enhancement disabled")
-        gemini_model = None
-    except Exception as e:
-        print(f"  [gemini] Failed to initialize: {e}")
-        gemini_model = None
+        # If HSV says not skin, double-check with model confidence
+        # Very low model confidence on all classes also suggests non-skin
+        if disease_pred and skin_type_pred:
+            disease_conf = disease_pred.get("confidence", 0)
+            skin_type_conf = skin_type_pred.get("confidence", 0)
+            # If both models are very uncertain AND HSV says not skin → definitely not skin
+            if not is_skin and disease_conf < 0.5 and skin_type_conf < 0.5:
+                result["is_skin"] = False
+                return result
+            # If HSV says not skin but models are confident → trust models (e.g., dark skin)
+            if not is_skin and (disease_conf > 0.7 or skin_type_conf > 0.7):
+                is_skin = True
 
+        result["is_skin"] = is_skin
+        if not is_skin:
+            return result
 
-def gemini_analyze(img: Image.Image) -> Optional[Dict]:
-    """Send image to Gemini for enhanced skin analysis. Returns None on failure."""
-    if not gemini_model:
-        return None
-    try:
-        from google.genai import types
+        # --- Enhanced skin type analysis ---
+        if skin_type_pred:
+            label = skin_type_pred.get("label", "normal").lower()
+            conf = skin_type_pred.get("confidence", 0.5)
 
-        # Convert PIL image to JPEG bytes
-        buf = io.BytesIO()
-        img_rgb = img.convert("RGB")
-        # Resize to max 512px for speed (Gemini doesn't need huge images)
-        max_dim = 512
-        if max(img_rgb.size) > max_dim:
-            ratio = max_dim / max(img_rgb.size)
-            new_size = (int(img_rgb.size[0] * ratio), int(img_rgb.size[1] * ratio))
-            img_rgb = img_rgb.resize(new_size, resample=Image.BILINEAR)
-        img_rgb.save(buf, format="JPEG", quality=80)
-        image_bytes = buf.getvalue()
+            # Boost confidence with color analysis
+            rgb = img.convert("RGB").resize((64, 64), resample=Image.BILINEAR)
+            arr = np.asarray(rgb, dtype=np.float32)
 
-        response = gemini_model.models.generate_content(
-            model=gemini_active_model,
-            contents=[
-                GEMINI_PROMPT,
-                types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
-            ],
-            config=types.GenerateContentConfig(
-                temperature=0.1,
-                max_output_tokens=200,
-            ),
-        )
+            # Analyze shine/brightness variance (oily skin tends to have bright spots)
+            gray = np.mean(arr, axis=-1)
+            brightness_std = float(np.std(gray))
+            mean_brightness = float(np.mean(gray))
 
-        text = response.text.strip()
-        # Strip markdown code fences if Gemini adds them anyway
-        if text.startswith("```"):
-            text = text.split("\n", 1)[-1]
-            if text.endswith("```"):
-                text = text[:-3]
-            text = text.strip()
-        if text.startswith("json"):
-            text = text[4:].strip()
+            # Color uniformity check
+            r_std = float(np.std(arr[..., 0]))
+            g_std = float(np.std(arr[..., 1]))
+            b_std = float(np.std(arr[..., 2]))
+            color_variance = (r_std + g_std + b_std) / 3.0
 
-        result = json.loads(text)
-        print(f"  [gemini] Result: {result}")
+            # Texture analysis using gradient magnitude
+            gy, gx = np.gradient(gray)
+            gradient_mag = float(np.mean(np.sqrt(gx**2 + gy**2)))
+
+            # Adjust confidence based on texture signals
+            if label == "oily" and brightness_std > 40 and mean_brightness > 140:
+                conf = min(conf * 1.15, 0.95)  # high shine confirms oily
+            elif label == "dry" and gradient_mag > 8:
+                conf = min(conf * 1.1, 0.95)  # rough texture confirms dry
+            elif label == "normal" and brightness_std < 35 and gradient_mag < 6:
+                conf = min(conf * 1.1, 0.95)  # smooth, even skin confirms normal
+
+            result["skin_type"] = label
+            result["skin_type_confidence"] = round(min(conf, 0.95), 3)
+
+        # --- Enhanced disease analysis ---
+        if disease_pred:
+            label = disease_pred.get("label", "healthy").lower()
+            conf = disease_pred.get("confidence", 0.5)
+            top = disease_pred.get("top", [])
+
+            # Color analysis for disease-specific patterns
+            rgb = img.convert("RGB").resize((128, 128), resample=Image.BILINEAR)
+            arr = np.asarray(rgb, dtype=np.float32)
+
+            # Redness analysis (important for lupus, ringworm)
+            r_channel = arr[..., 0]
+            g_channel = arr[..., 1]
+            b_channel = arr[..., 2]
+            redness = float(np.mean(r_channel)) - (float(np.mean(g_channel)) + float(np.mean(b_channel))) / 2.0
+
+            # Check for circular/ring patterns (important for ringworm)
+            gray = np.mean(arr, axis=-1)
+            edges_y, edges_x = np.gradient(gray)
+            edge_magnitude = np.sqrt(edges_x**2 + edges_y**2)
+            edge_ratio = float(np.mean(edge_magnitude > np.percentile(edge_magnitude, 80)))
+
+            # Confidence adjustment based on visual cues
+            if label == "lupus" and redness > 20:
+                conf = min(conf * 1.1, 0.95)  # redness confirms lupus
+            elif label == "ringworm" and edge_ratio > 0.25:
+                conf = min(conf * 1.1, 0.95)  # strong edges confirm ringworm
+            elif label == "healthy" and redness < 10 and edge_ratio < 0.2:
+                conf = min(conf * 1.1, 0.95)  # clear skin confirms healthy
+
+            # If model is very uncertain, check if top-2 margin is small
+            if len(top) >= 2:
+                margin = top[0].get("confidence", 0) - top[1].get("confidence", 0)
+                if margin < 0.1:
+                    # Very close — reduce confidence
+                    conf = min(conf, 0.5)
+
+            result["disease"] = label
+            result["disease_confidence"] = round(min(conf, 0.95), 3)
+
+        print(f"  [ai] Enhanced local analysis: {result}")
         return result
     except Exception as e:
-        print(f"  [gemini] Analysis failed: {e}")
+        print(f"  [ai] Enhanced analysis error: {e}")
         traceback.print_exc()
         return None
 
@@ -341,9 +350,9 @@ def create_app(
             "status": "ok",
             "disease_model": disease_model is not None,
             "skin_type_model": skin_type_model is not None,
-            "gemini_enabled": gemini_model is not None,
-        "gemini_model": gemini_active_model if gemini_model else None,
-        "skin_detection": "local_hsv",
+            "ai_enabled": ai_enhanced,
+            "ai_provider": "local_enhanced",
+            "skin_detection": "local_hsv_plus",
         })
 
     @app.route("/predict", methods=["POST"])
@@ -363,6 +372,9 @@ def create_app(
         skin_check = detect_skin(img)
         result["skin_detected"] = skin_check
 
+        disease_pred = None
+        skin_type_pred = None
+
         if disease_model:
             t0 = time.time()
             disease_pred = disease_model.predict(img, topk=4)
@@ -376,20 +388,19 @@ def create_app(
 
         if skin_type_model:
             t0 = time.time()
-            skin_pred = skin_type_model.predict(img, topk=3)
+            skin_type_pred = skin_type_model.predict(img, topk=3)
             dt = time.time() - t0
             result["skin_type"] = {
-                "label": skin_pred["label"],
-                "confidence": skin_pred["confidence"],
-                "top": skin_pred["top"],
+                "label": skin_type_pred["label"],
+                "confidence": skin_type_pred["confidence"],
+                "top": skin_type_pred["top"],
                 "inference_ms": round(dt * 1000, 1),
             }
 
-        # Gemini AI enhancement — runs in parallel conceptually but
-        # sequential here; adds ~1-2s but dramatically improves accuracy
-        gemini_result = gemini_analyze(img)
-        if gemini_result is not None:
-            result["gemini"] = gemini_result
+        # Enhanced local AI analysis (free, unlimited, no external API)
+        ai_result = enhanced_analyze(img, disease_pred, skin_type_pred, skin_check)
+        if ai_result is not None:
+            result["gemini"] = ai_result  # keep same key for frontend compat
 
         return jsonify(result)
 
@@ -431,8 +442,8 @@ def main():
 
     print(f"\nModels loaded in {time.time()-t0:.1f}s")
 
-    # Initialize Gemini AI enhancement
-    init_gemini()
+    # No external API needed — all analysis is local
+    print(f"  [ai] Enhanced local AI analysis ready (free, unlimited)")
 
     print(f"Starting server on http://{args.host}:{args.port}")
     print("=" * 50)

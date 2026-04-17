@@ -273,8 +273,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // --- Reject non-skin images (Gemini first, then local detection) ---
-    const gemini = mlData.gemini
+    // --- Reject non-skin images (AI analysis first, then local HSV detection) ---
+    const gemini = mlData.gemini  // enhanced local AI analysis (not actually Gemini)
     const localSkin = mlData.skin_detected
     const notSkinByGemini = gemini && gemini.is_skin === false
     const notSkinByLocal = !gemini && localSkin && localSkin.is_skin === false
