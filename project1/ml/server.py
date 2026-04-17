@@ -146,7 +146,67 @@ class TFLiteModel:
 
 
 # ---------------------------------------------------------------------------
-# Gemini AI Enhancement (free tier — 15 RPM, 1500 RPD)
+# Local skin detection (no API needed — uses color histogram analysis)
+# ---------------------------------------------------------------------------
+
+def detect_skin(img: Image.Image) -> dict:
+    """
+    Analyse the image for skin-tone pixels using HSV colour thresholds.
+    Returns {"is_skin": True/False, "skin_ratio": float}.
+
+    Skin-tone range in HSV (OpenCV convention H: 0-180):
+      H: 0-50,  S: 20-255,  V: 50-255   (covers light → dark skin)
+    We convert to 0-360 H, 0-100 S/V percentages for PIL.
+    """
+    try:
+        rgb = img.convert("RGB").resize((128, 128), resample=Image.BILINEAR)
+        arr = np.asarray(rgb, dtype=np.float32)
+
+        # Convert RGB to HSV manually (0-1 ranges)
+        r, g, b = arr[..., 0] / 255.0, arr[..., 1] / 255.0, arr[..., 2] / 255.0
+        cmax = np.maximum(np.maximum(r, g), b)
+        cmin = np.minimum(np.minimum(r, g), b)
+        diff = cmax - cmin
+
+        # Hue (0-360)
+        hue = np.zeros_like(diff)
+        mask = diff > 0
+        mr = (cmax == r) & mask
+        mg = (cmax == g) & mask
+        mb = (cmax == b) & mask
+        hue[mr] = (60 * ((g[mr] - b[mr]) / diff[mr]) + 360) % 360
+        hue[mg] = (60 * ((b[mg] - r[mg]) / diff[mg]) + 120) % 360
+        hue[mb] = (60 * ((r[mb] - g[mb]) / diff[mb]) + 240) % 360
+
+        # Saturation (0-1)
+        sat = np.where(cmax > 0, diff / cmax, 0)
+        # Value (0-1)
+        val = cmax
+
+        # Skin-tone mask (generous range covering all ethnicities)
+        skin_mask = (
+            ((hue >= 0) & (hue <= 50)) |   # warm tones
+            ((hue >= 340) & (hue <= 360))   # reddish tones
+        ) & (
+            (sat >= 0.10) & (sat <= 0.75)   # some colour but not neon
+        ) & (
+            (val >= 0.20)                    # not too dark (shadow)
+        )
+
+        total = skin_mask.size
+        skin_count = int(np.sum(skin_mask))
+        ratio = skin_count / total
+
+        # 15% threshold — a face/hand typically has >30% skin pixels
+        is_skin = ratio >= 0.15
+        return {"is_skin": is_skin, "skin_ratio": round(ratio, 4)}
+    except Exception as e:
+        print(f"  [skin_detect] Error: {e}")
+        return {"is_skin": True, "skin_ratio": 1.0}  # fail-open
+
+
+# ---------------------------------------------------------------------------
+# Gemini AI Enhancement (free tier)
 # ---------------------------------------------------------------------------
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -173,16 +233,38 @@ Rules for disease: must be exactly one of: "healthy", "lupus", "ringworm", "scal
 - Confidence values (0.0 to 1.0) should genuinely reflect your certainty"""
 
 
+GEMINI_MODELS = ["gemini-2.0-flash-lite", "gemini-2.0-flash", "gemini-1.5-flash"]
+gemini_active_model = "gemini-2.0-flash-lite"  # default; updated in init
+
+
 def init_gemini():
     """Initialize Gemini client at startup if API key is available."""
-    global gemini_model
+    global gemini_model, gemini_active_model
     if not GEMINI_API_KEY:
         print("  [gemini] No GEMINI_API_KEY set — AI enhancement disabled")
         return
     try:
         from google import genai
-        gemini_model = genai.Client(api_key=GEMINI_API_KEY)
-        print("  [gemini] Gemini AI enhancement enabled (gemini-2.0-flash)")
+        client = genai.Client(api_key=GEMINI_API_KEY)
+
+        # Test which model works with this key
+        for model_name in GEMINI_MODELS:
+            try:
+                test_resp = client.models.generate_content(
+                    model=model_name,
+                    contents="Reply with exactly: OK",
+                )
+                if test_resp and test_resp.text:
+                    gemini_active_model = model_name
+                    gemini_model = client
+                    print(f"  [gemini] Gemini AI enhancement enabled ({model_name})")
+                    return
+            except Exception as model_err:
+                print(f"  [gemini] {model_name} unavailable: {type(model_err).__name__}")
+                continue
+
+        print("  [gemini] No working model found — AI enhancement disabled")
+        gemini_model = None
     except Exception as e:
         print(f"  [gemini] Failed to initialize: {e}")
         gemini_model = None
@@ -208,7 +290,7 @@ def gemini_analyze(img: Image.Image) -> Optional[Dict]:
         image_bytes = buf.getvalue()
 
         response = gemini_model.models.generate_content(
-            model="gemini-2.0-flash",
+            model=gemini_active_model,
             contents=[
                 GEMINI_PROMPT,
                 types.Part.from_bytes(data=image_bytes, mime_type="image/jpeg"),
@@ -258,6 +340,8 @@ def create_app(
             "disease_model": disease_model is not None,
             "skin_type_model": skin_type_model is not None,
             "gemini_enabled": gemini_model is not None,
+        "gemini_model": gemini_active_model if gemini_model else None,
+        "skin_detection": "local_hsv",
         })
 
     @app.route("/predict", methods=["POST"])
@@ -272,6 +356,10 @@ def create_app(
             return jsonify({"error": f"Could not open image: {e}"}), 400
 
         result = {}
+
+        # ---- Local skin detection (fast, no API) ----
+        skin_check = detect_skin(img)
+        result["skin_detected"] = skin_check
 
         if disease_model:
             t0 = time.time()

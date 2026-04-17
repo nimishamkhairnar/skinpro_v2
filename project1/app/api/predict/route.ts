@@ -267,11 +267,19 @@ export async function POST(request: NextRequest) {
         disease?: string
         disease_confidence?: number
       }
+      skin_detected?: {
+        is_skin: boolean
+        skin_ratio: number
+      }
     }
 
-    // --- Gemini: reject non-skin images immediately ---
+    // --- Reject non-skin images (Gemini first, then local detection) ---
     const gemini = mlData.gemini
-    if (gemini && gemini.is_skin === false) {
+    const localSkin = mlData.skin_detected
+    const notSkinByGemini = gemini && gemini.is_skin === false
+    const notSkinByLocal = !gemini && localSkin && localSkin.is_skin === false
+
+    if (notSkinByGemini || notSkinByLocal) {
       return NextResponse.json({
         success: true,
         isNotSkin: true,
