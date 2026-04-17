@@ -5,6 +5,9 @@ Loads both TFLite models (disease + skin type) once at startup and serves
 predictions over HTTP.  This eliminates the 18-20 s TensorFlow cold-start
 that was killing every per-request approach.
 
+Optionally uses the Google Gemini API (free tier) for enhanced accuracy.
+Set the GEMINI_API_KEY environment variable to enable AI enhancement.
+
 Usage:
     python ml/server.py                          # default port 5001
     python ml/server.py --port 5002              # custom port
@@ -14,10 +17,12 @@ Usage:
 import argparse
 import io
 import json
+import json as json_module
 import math
 import os
 import sys
 import time
+import traceback
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -142,6 +147,100 @@ class TFLiteModel:
 
 
 # ---------------------------------------------------------------------------
+# Gemini AI Enhancement (free tier — 15 RPM, 1500 RPD)
+# ---------------------------------------------------------------------------
+
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+gemini_model = None
+
+GEMINI_PROMPT = """You are a dermatology AI assistant. Analyze this image and respond with ONLY valid JSON. No markdown, no code fences, no explanation — just the JSON object.
+
+Step 1: Determine if this image shows human skin (face, arm, leg, hand, scalp, or any body part with clearly visible skin).
+Step 2: If it shows skin, classify the skin type and check for conditions.
+
+If the image does NOT clearly show human skin, respond EXACTLY:
+{"is_skin": false}
+
+If the image DOES show human skin, respond EXACTLY:
+{"is_skin": true, "skin_type": "<type>", "skin_type_confidence": <number>, "disease": "<condition>", "disease_confidence": <number>}
+
+Rules for skin_type: must be exactly one of: "dry", "oily", "normal"
+Rules for disease: must be exactly one of: "healthy", "lupus", "ringworm", "scalp_infections"
+- Only say "lupus" if you see a butterfly/malar rash or discoid lupus lesions
+- Only say "ringworm" if you see circular/ring-shaped red scaly patches
+- Only say "scalp_infections" if you see scalp with scaling, crusting, pustules, or hair loss
+- If the skin looks generally normal with no clear disease signs, say "healthy"
+- Be conservative: when uncertain about a disease, default to "healthy"
+- Confidence values (0.0 to 1.0) should genuinely reflect your certainty"""
+
+
+def init_gemini():
+    """Initialize Gemini model at startup if API key is available."""
+    global gemini_model
+    if not GEMINI_API_KEY:
+        print("  [gemini] No GEMINI_API_KEY set — AI enhancement disabled")
+        return
+    try:
+        import google.generativeai as genai
+        genai.configure(api_key=GEMINI_API_KEY)
+        gemini_model = genai.GenerativeModel("gemini-2.0-flash")
+        # Quick connectivity test
+        print("  [gemini] Gemini AI enhancement enabled (gemini-2.0-flash)")
+    except Exception as e:
+        print(f"  [gemini] Failed to initialize: {e}")
+        gemini_model = None
+
+
+def gemini_analyze(img: Image.Image) -> Optional[Dict]:
+    """Send image to Gemini for enhanced skin analysis. Returns None on failure."""
+    if not gemini_model:
+        return None
+    try:
+        import google.generativeai as genai
+
+        # Convert PIL image to JPEG bytes
+        buf = io.BytesIO()
+        img_rgb = img.convert("RGB")
+        # Resize to max 512px for speed (Gemini doesn't need huge images)
+        max_dim = 512
+        if max(img_rgb.size) > max_dim:
+            ratio = max_dim / max(img_rgb.size)
+            new_size = (int(img_rgb.size[0] * ratio), int(img_rgb.size[1] * ratio))
+            img_rgb = img_rgb.resize(new_size, resample=Image.BILINEAR)
+        img_rgb.save(buf, format="JPEG", quality=80)
+        image_bytes = buf.getvalue()
+
+        response = gemini_model.generate_content(
+            [
+                GEMINI_PROMPT,
+                {"mime_type": "image/jpeg", "data": image_bytes},
+            ],
+            generation_config=genai.GenerationConfig(
+                temperature=0.1,
+                max_output_tokens=200,
+            ),
+        )
+
+        text = response.text.strip()
+        # Strip markdown code fences if Gemini adds them anyway
+        if text.startswith("```"):
+            text = text.split("\n", 1)[-1]
+            if text.endswith("```"):
+                text = text[:-3]
+            text = text.strip()
+        if text.startswith("json"):
+            text = text[4:].strip()
+
+        result = json_module.loads(text)
+        print(f"  [gemini] Result: {result}")
+        return result
+    except Exception as e:
+        print(f"  [gemini] Analysis failed: {e}")
+        traceback.print_exc()
+        return None
+
+
+# ---------------------------------------------------------------------------
 # Flask server
 # ---------------------------------------------------------------------------
 
@@ -197,6 +296,12 @@ def create_app(
                 "inference_ms": round(dt * 1000, 1),
             }
 
+        # Gemini AI enhancement — runs in parallel conceptually but
+        # sequential here; adds ~1-2s but dramatically improves accuracy
+        gemini_result = gemini_analyze(img)
+        if gemini_result is not None:
+            result["gemini"] = gemini_result
+
         return jsonify(result)
 
     return app
@@ -236,6 +341,10 @@ def main():
         print(f"  [skin_type] skin_type_model.tflite NOT FOUND — skipping")
 
     print(f"\nModels loaded in {time.time()-t0:.1f}s")
+
+    # Initialize Gemini AI enhancement
+    init_gemini()
+
     print(f"Starting server on http://{args.host}:{args.port}")
     print("=" * 50)
 

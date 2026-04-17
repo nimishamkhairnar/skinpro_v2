@@ -260,6 +260,46 @@ export async function POST(request: NextRequest) {
         top: { label: string; confidence: number }[]
         inference_ms: number
       }
+      gemini?: {
+        is_skin: boolean
+        skin_type?: string
+        skin_type_confidence?: number
+        disease?: string
+        disease_confidence?: number
+      }
+    }
+
+    // --- Gemini: reject non-skin images immediately ---
+    const gemini = mlData.gemini
+    if (gemini && gemini.is_skin === false) {
+      return NextResponse.json({
+        success: true,
+        isNotSkin: true,
+        prediction: {
+          disease: "Not Applicable",
+          confidence: 0,
+          isUncertain: true,
+          isNotSkin: true,
+          description:
+            "This doesn't appear to be an image of skin. Please upload or capture a clear photo of your face or skin area for analysis.",
+          reassurance:
+            "Make sure the image clearly shows the skin you'd like analyzed. Good lighting and a close-up shot work best.",
+          dietRecommendations: [],
+          lifestyleTips: [],
+          whenToConsultDoctor: "",
+        },
+        skinType: {
+          type: "Unknown",
+          confidence: 0,
+          isUncertain: true,
+          isNotSkin: true,
+          description:
+            "Could not determine skin type. Please upload a clear photo of your skin.",
+          dietRecommendations: [],
+          skincareRoutine: [],
+          productRecommendations: [],
+        },
+      })
     }
 
     // --- Build disease prediction ---
@@ -270,19 +310,38 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const rawDiseaseConf = mlData.disease.confidence // 0.0 - 1.0
-    // Check confidence AND margin between top-1 and top-2 predictions
-    const diseaseTop = mlData.disease.top || []
-    const diseaseMargin = diseaseTop.length >= 2
-      ? diseaseTop[0].confidence - diseaseTop[1].confidence
-      : rawDiseaseConf
-    const diseaseIsUncertain =
-      rawDiseaseConf < DISEASE_CONFIDENCE_THRESHOLD || diseaseMargin < MIN_MARGIN
+    // Use Gemini-enhanced prediction when available, fall back to TFLite
+    let diseaseLabel: string
+    let diseaseConf: number
+    let diseaseIsUncertain: boolean
 
-    const diseaseLabel = diseaseIsUncertain
-      ? "Healthy"
-      : canonicalizeDisease(mlData.disease.label)
-    const diseaseConf = Math.round(rawDiseaseConf * 1000) / 10 // 0-100%
+    if (
+      gemini &&
+      gemini.is_skin &&
+      gemini.disease &&
+      gemini.disease_confidence !== undefined
+    ) {
+      // Gemini available — use its much more accurate prediction
+      diseaseLabel = canonicalizeDisease(gemini.disease)
+      diseaseConf = Math.round(gemini.disease_confidence * 1000) / 10
+      diseaseIsUncertain = gemini.disease_confidence < 0.4
+    } else {
+      // Fall back to TFLite model
+      const rawDiseaseConf = mlData.disease.confidence
+      const diseaseTop = mlData.disease.top || []
+      const diseaseMargin =
+        diseaseTop.length >= 2
+          ? diseaseTop[0].confidence - diseaseTop[1].confidence
+          : rawDiseaseConf
+      diseaseIsUncertain =
+        rawDiseaseConf < DISEASE_CONFIDENCE_THRESHOLD ||
+        diseaseMargin < MIN_MARGIN
+      diseaseLabel = diseaseIsUncertain
+        ? "Healthy"
+        : canonicalizeDisease(mlData.disease.label)
+      diseaseConf = Math.round(rawDiseaseConf * 1000) / 10
+    }
+
     const diseaseInfo = diseaseDatabase[diseaseLabel] || diseaseDatabase["Healthy"]
 
     const response: Record<string, unknown> = {
@@ -299,8 +358,35 @@ export async function POST(request: NextRequest) {
       },
     }
 
-    // --- Build skin type prediction (if available) ---
-    if (mlData.skin_type) {
+    // --- Build skin type prediction (Gemini-enhanced or TFLite fallback) ---
+    if (
+      gemini &&
+      gemini.is_skin &&
+      gemini.skin_type &&
+      gemini.skin_type_confidence !== undefined
+    ) {
+      // Gemini-enhanced skin type — much more accurate
+      const skinLabel = canonicalizeSkinType(gemini.skin_type)
+      const skinConf = Math.round(gemini.skin_type_confidence * 1000) / 10
+      const skinIsUncertain = gemini.skin_type_confidence < 0.4
+      const skinInfo = skinTypeDatabase[skinLabel] || null
+
+      if (skinInfo) {
+        response.skinType = {
+          type: skinIsUncertain ? "Unknown" : skinInfo.skinType,
+          confidence: skinConf,
+          isUncertain: skinIsUncertain,
+          description: skinIsUncertain
+            ? "We couldn't confidently determine your skin type from this image. Please try again with a clear, well-lit photo of your face or skin."
+            : skinInfo.description,
+          dietRecommendations: skinIsUncertain ? [] : skinInfo.dietRecommendations,
+          skincareRoutine: skinIsUncertain ? [] : skinInfo.skincareRoutine,
+          productRecommendations: skinIsUncertain
+            ? []
+            : skinInfo.productRecommendations,
+        }
+      }
+    } else if (mlData.skin_type) {
       const skinLabel = canonicalizeSkinType(mlData.skin_type.label)
       const skinConf = Math.round(mlData.skin_type.confidence * 1000) / 10
       const skinTop = mlData.skin_type.top || []

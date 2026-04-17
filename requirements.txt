@@ -2,6 +2,7 @@ numpy>=1.23
 pillow>=10.0
 flask>=3.0
 flask-cors>=4.0
+google-generativeai>=0.8
 # TensorFlow includes the TFLite Interpreter API used by ml/predict.py.
 # Note: TensorFlow wheels may not be available for the newest Python versions
 # (e.g. Python 3.13). Use Python 3.11/3.12 for local inference.

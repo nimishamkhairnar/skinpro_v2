@@ -11,6 +11,7 @@ interface PredictionResult {
   disease: string
   confidence: number
   isUncertain: boolean
+  isNotSkin?: boolean
   description: string
   reassurance: string
   dietRecommendations: string[]
@@ -22,6 +23,7 @@ interface SkinTypeResult {
   type: string
   confidence: number
   isUncertain: boolean
+  isNotSkin?: boolean
   description: string
   dietRecommendations: string[]
   skincareRoutine: string[]
@@ -187,11 +189,11 @@ export function PredictionSection() {
         return
       }
 
-      // Try rear camera first, fall back to any camera
+      // Try front camera first, fall back to any camera
       let stream: MediaStream
       try {
         stream = await navigator.mediaDevices.getUserMedia({ 
-          video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } } 
+          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } } 
         })
       } catch {
         stream = await navigator.mediaDevices.getUserMedia({ video: true })
@@ -480,6 +482,32 @@ export function PredictionSection() {
           {/* Results Section */}
           <div className="space-y-5 animate-fade-in-right delay-300">
             {result ? (
+              result.isNotSkin ? (
+                /* ---- Not a Skin Image ---- */
+                <Card className="shadow-xl rounded-2xl border-chart-4/20 overflow-hidden animate-scale-in">
+                  <div className="h-1 bg-gradient-to-r from-chart-4 via-destructive to-chart-4" />
+                  <CardContent className="py-12 text-center space-y-4">
+                    <div className="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-br from-chart-4/15 to-destructive/10 flex items-center justify-center">
+                      <AlertCircle className="w-10 h-10 text-chart-4" />
+                    </div>
+                    <h3 className="text-2xl font-bold text-foreground">Not a Skin Image</h3>
+                    <p className="text-muted-foreground max-w-md mx-auto leading-relaxed">
+                      The image you uploaded doesn&apos;t appear to contain skin. Please upload or capture a clear, close-up photo of your face or the skin area you&apos;d like analyzed.
+                    </p>
+                    <div className="p-4 rounded-2xl bg-muted/50 max-w-sm mx-auto">
+                      <p className="text-sm text-muted-foreground">
+                        <strong>Tips for best results:</strong>
+                      </p>
+                      <ul className="text-sm text-muted-foreground mt-2 space-y-1 text-left">
+                        <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" /> Use good, natural lighting</li>
+                        <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" /> Take a close-up of the skin area</li>
+                        <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" /> Make sure skin is clearly visible</li>
+                        <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" /> Avoid blurry or dark images</li>
+                      </ul>
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : (
               <>
                 {/* Skin Type Result — shown first as primary result */}
                 {skinTypeResult && (
@@ -668,6 +696,7 @@ export function PredictionSection() {
                   </Card>
                 )}
               </>
+              )
             ) : (
               <Card className="shadow-xl rounded-2xl h-full flex items-center justify-center min-h-[400px] border-dashed border-2 border-border/60">
                 <CardContent className="text-center py-12">
