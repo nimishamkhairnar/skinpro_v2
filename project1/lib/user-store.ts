@@ -34,26 +34,20 @@ const STORE_FILE = path.join(os.tmpdir(), "skinpro-users.json")
 
 const SEED: UserRecord[] = [
   {
-    email: "admin@skininsight.com",
+    email: "8080@gmail.com",
     name: "Admin",
-    password: "admin123",
+    password: "8080",
     role: "admin",
     plan: "premium",
     disabled: false,
     createdAt: Date.now(),
     scansThisMonth: 0,
   },
-  {
-    email: "user@skininsight.com",
-    name: "Demo User",
-    password: "user123",
-    role: "user",
-    plan: "free",
-    disabled: false,
-    createdAt: Date.now(),
-    scansThisMonth: 0,
-  },
 ]
+
+// Legacy seed accounts that should be purged on load (they used demo creds
+// that were publicly documented and are now considered insecure).
+const LEGACY_EMAILS = new Set(["admin@skininsight.com", "user@skininsight.com"])
 
 let _users: Map<string, UserRecord> | null = null
 
@@ -63,8 +57,12 @@ function loadFromDisk(): Map<string, UserRecord> {
       const raw = fs.readFileSync(STORE_FILE, "utf-8")
       const arr: UserRecord[] = JSON.parse(raw)
       const map = new Map<string, UserRecord>()
-      arr.forEach((u) => map.set(u.email.toLowerCase(), u))
-      // ensure seeds exist
+      arr.forEach((u) => {
+        const key = u.email.toLowerCase()
+        if (LEGACY_EMAILS.has(key)) return // strip insecure legacy seeds
+        map.set(key, u)
+      })
+      // ensure current seeds exist
       SEED.forEach((s) => {
         if (!map.has(s.email)) map.set(s.email, s)
       })

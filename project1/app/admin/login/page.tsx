@@ -154,7 +154,7 @@ export default function AdminLoginPage() {
                 <Input
                   id="admin-email"
                   type="email"
-                  placeholder="admin@skininsight.com"
+                  placeholder="admin@yourdomain.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="h-12 pl-12 text-base rounded-xl border-border/80 bg-muted/20 focus:bg-background focus:border-primary/50 transition-all"
@@ -205,26 +205,6 @@ export default function AdminLoginPage() {
               )}
             </Button>
           </form>
-
-          {/* Divider */}
-          <div className="relative my-8">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-border/60" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="px-4 bg-background text-muted-foreground tracking-wider">Demo</span>
-            </div>
-          </div>
-
-          {/* Demo account */}
-          <button
-            type="button"
-            onClick={() => { setEmail("admin@skininsight.com"); setPassword("admin123") }}
-            className="w-full flex items-center justify-center gap-3 h-12 rounded-xl border border-border/80 bg-muted/20 hover:bg-muted/50 text-sm font-medium text-foreground transition-all hover:border-primary/30"
-          >
-            <Shield className="w-4 h-4 text-primary" />
-            Fill admin demo credentials
-          </button>
 
           {/* User login link */}
           <div className="mt-6 text-center">

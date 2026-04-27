@@ -69,7 +69,7 @@ export async function DELETE(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const email = searchParams.get("email")
   if (!email) return NextResponse.json({ error: "email required" }, { status: 400 })
-  if (email.toLowerCase() === "admin@skininsight.com") {
+  if (email.toLowerCase() === "8080@gmail.com") {
     return NextResponse.json({ error: "Cannot delete the seed admin" }, { status: 400 })
   }
   const ok = deleteUser(email)

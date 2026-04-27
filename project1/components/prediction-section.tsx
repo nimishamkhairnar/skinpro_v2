@@ -217,24 +217,29 @@ export function PredictionSection() {
     <section id="prediction" className="py-16 md:py-24 bg-gradient-to-b from-background via-background to-muted/30">
       <div className="container mx-auto px-4 max-w-6xl">
         <div className="text-center mb-12">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 text-primary text-sm font-medium mb-4">
-            <Sparkles className="w-4 h-4" />
-            SkinInsight Pro
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-gradient-to-r from-primary/10 via-fuchsia-500/10 to-amber-500/10 text-primary text-xs font-bold uppercase tracking-wider mb-4 border border-primary/20">
+            <Sparkles className="w-3.5 h-3.5" />
+            SkinInsight Pro · Live Scan
           </div>
-          <h2 className="text-3xl md:text-4xl font-bold mb-4">
-            Get Your Personalized Skin Analysis
+          <h2 className="text-4xl md:text-5xl font-bold mb-4 tracking-tight">
+            Get your{" "}
+            <span className="bg-gradient-to-r from-primary via-fuchsia-500 to-amber-500 bg-clip-text text-transparent">
+              personalised skin analysis
+            </span>
           </h2>
-          <p className="text-muted-foreground max-w-2xl mx-auto">
-            Upload a clear, well-lit photo of your face. We&apos;ll analyze your skin type and 10
+          <p className="text-muted-foreground max-w-2xl mx-auto text-base sm:text-lg leading-relaxed">
+            Upload a clear, well-lit photo of your face. We&apos;ll analyse your skin type and 10
             common concerns — and build you a routine. No medical diagnosis, just smart skincare insights.
           </p>
         </div>
 
-        <Card className="overflow-hidden border-2">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <ImageIcon className="w-5 h-5" />
-              Upload Your Photo
+        <Card className="overflow-hidden border-2 border-border/60 shadow-xl bg-card/80 backdrop-blur">
+          <CardHeader className="bg-gradient-to-r from-primary/5 via-transparent to-fuchsia-500/5 border-b border-border/50">
+            <CardTitle className="flex items-center gap-2.5 text-base sm:text-lg">
+              <span className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center">
+                <ImageIcon className="w-4 h-4 text-primary" />
+              </span>
+              Upload your photo
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -251,21 +256,47 @@ export function PredictionSection() {
                     onDragEnter={(e) => { e.preventDefault(); setIsDragging(true) }}
                     onDragLeave={(e) => { e.preventDefault(); setIsDragging(false) }}
                     onDrop={handleDrop}
-                    className={`relative border-2 border-dashed rounded-xl p-12 text-center transition-all cursor-pointer hover:border-primary hover:bg-primary/5 ${
-                      isDragging ? "border-primary bg-primary/10 scale-[1.02]" : "border-border"
+                    className={`relative border-2 border-dashed rounded-2xl p-10 sm:p-14 text-center transition-all cursor-pointer overflow-hidden group ${
+                      isDragging
+                        ? "border-primary bg-primary/10 scale-[1.02]"
+                        : "border-border/70 hover:border-primary/60 hover:bg-primary/5"
                     }`}
                     onClick={() => document.getElementById("file-input")?.click()}
                   >
+                    {/* Decorative gradient blob */}
+                    <div className="absolute -top-20 -right-20 w-60 h-60 rounded-full bg-gradient-to-br from-primary/20 to-fuchsia-500/10 blur-3xl pointer-events-none" />
+                    <div className="absolute -bottom-20 -left-20 w-60 h-60 rounded-full bg-gradient-to-tr from-amber-500/10 to-primary/10 blur-3xl pointer-events-none" />
+
                     <input id="file-input" type="file" accept="image/*" onChange={handleFileInput} className="hidden" />
-                    <Upload className="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
-                    <p className="text-lg font-medium mb-2">Drop your photo here or click to browse</p>
-                    <p className="text-sm text-muted-foreground">JPG, PNG, WebP — Best results with clear, well-lit close-up shots</p>
+
+                    <div className="relative">
+                      <div className="mx-auto w-16 h-16 rounded-2xl bg-gradient-to-br from-primary to-fuchsia-500 flex items-center justify-center shadow-lg shadow-primary/30 mb-5 group-hover:scale-110 transition-transform">
+                        <Upload className="w-7 h-7 text-white" />
+                      </div>
+                      <p className="text-lg sm:text-xl font-semibold mb-1.5">
+                        {isDragging ? "Drop it like it's hot" : "Drop your photo here"}
+                      </p>
+                      <p className="text-sm text-muted-foreground mb-5">
+                        or <span className="text-primary font-medium underline underline-offset-2">click to browse</span> — JPG, PNG, WebP up to 10 MB
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-2 text-[11px]">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                          <Sun className="w-3 h-3" /> Natural light
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                          <ImageIcon className="w-3 h-3" /> Front-facing
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/20">
+                          <Sparkles className="w-3 h-3" /> No filters
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 ) : (
-                  <div className="relative">
+                  <div className="relative rounded-2xl overflow-hidden border border-border/60 bg-muted/30">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={image} alt="Preview" className="w-full max-h-[480px] object-contain rounded-lg border" />
-                    <Button variant="destructive" size="icon" onClick={clearImage} className="absolute top-2 right-2">
+                    <img src={image} alt="Preview" className="w-full max-h-[480px] object-contain" />
+                    <Button variant="destructive" size="icon" onClick={clearImage} className="absolute top-3 right-3 rounded-full shadow-lg h-9 w-9">
                       <X className="w-4 h-4" />
                     </Button>
                   </div>
