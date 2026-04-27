@@ -655,7 +655,7 @@ export function AiDoctorChat() {
               </button>
             </div>
             <div className="text-[10px] text-slate-500 text-center mt-1.5 font-medium">
-              AI guidance · not medical advice. Press <kbd className="px-1 py-0.5 rounded bg-white/10 border border-white/10 text-[9px] font-bold text-slate-300">Enter</kbd> to send
+              Powered by SkinInsight's most reliable AI model · Press <kbd className="px-1 py-0.5 rounded bg-white/10 border border-white/10 text-[9px] font-bold text-slate-300">Enter</kbd> to send
             </div>
           </div>
         </div>
