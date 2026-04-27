@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import {
   Camera, Upload, CheckCircle2, Loader2, RefreshCw, Sparkles, Activity, Sun, Droplets, Flame, Wind, Eye, Heart, Layers, Zap, ShieldCheck,
-  Image as ImageIcon, ScanFace, AlertTriangle, TrendingUp, Pill, MapPin, Share2, Download, Moon, Circle,
+  Image as ImageIcon, ScanFace, AlertTriangle, TrendingUp, Pill, MapPin, Share2, Download, Moon, Circle, ArrowLeft, ArrowRight,
 } from "lucide-react"
 const ANGLES = [
   { id: "front", label: "Front", hint: "Look straight at the camera", emoji: "😊" },
@@ -80,8 +80,13 @@ function pushHistoryEntry(result: AnalysisResult) {
 interface LiveMetrics {
   facePresent: boolean; centered: boolean; brightness: number; faceCoverage: number
   faceBox?: { x: number; y: number; w: number; h: number } // normalized 0-1
-  spots: { x: number; y: number; r: number; type: "acne" | "shine" | "dark" | "darkcircle" }[]
+  spots: { x: number; y: number; r: number; type: "acne" | "shine" | "dark" | "darkcircle"; confident?: boolean }[]
   counts: { acne: number; darkcircle: number; shine: number; dark: number }
+  motion: number       // 0-1, lower = stiller (good)
+  sharpness: number    // 0-1, higher = sharper (good)
+  poseOk: boolean      // face is positioned correctly for the active angle
+  pose: "front" | "left" | "right" | "unknown"
+  quality: number      // 0-1 overall capture quality
 }
 
 export function FaceScanWizard() {
@@ -93,7 +98,7 @@ export function FaceScanWizard() {
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [autoCapture, setAutoCapture] = useState(true)
-  const [live, setLive] = useState<LiveMetrics>({ facePresent: false, centered: false, brightness: 0, faceCoverage: 0, spots: [], counts: { acne: 0, darkcircle: 0, shine: 0, dark: 0 } })
+  const [live, setLive] = useState<LiveMetrics>({ facePresent: false, centered: false, brightness: 0, faceCoverage: 0, spots: [], counts: { acne: 0, darkcircle: 0, shine: 0, dark: 0 }, motion: 1, sharpness: 0, poseOk: false, pose: "unknown", quality: 0 })
   const [stableMs, setStableMs] = useState(0)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -101,6 +106,13 @@ export function FaceScanWizard() {
   const captureRef = useRef<HTMLCanvasElement>(null)
   const analyzerRef = useRef<HTMLCanvasElement>(null)
   const lastStableRef = useRef<number>(0)
+  const prevPixelsRef = useRef<Uint8ClampedArray | null>(null)
+  // Best-frame buffer for current angle: keep highest-quality snapshot during the 8s hold window
+  const bestRef = useRef<{ score: number; dataUrl: string | null }>({ score: 0, dataUrl: null })
+  // Persistence buffer for dark-circle confidence (need consistent detection across N frames)
+  const darkCircleHistRef = useRef<{ left: number; right: number }>({ left: 0, right: 0 })
+  // Capture target duration per angle (ms)
+  const HOLD_MS = 8000
 
   useEffect(() => () => { stream?.getTracks().forEach((t) => t.stop()) }, [stream])
 
@@ -122,12 +134,36 @@ export function FaceScanWizard() {
     c.width = W; c.height = H
     const ctx = c.getContext("2d", { willReadFrequently: true }); if (!ctx) return null
     ctx.drawImage(v, 0, 0, W, H)
-    const data = ctx.getImageData(0, 0, W, H).data
+    const img = ctx.getImageData(0, 0, W, H)
+    const data = img.data
+
+    // ---- Motion (frame difference) & sharpness (Sobel-like) ----
+    let motion = 0, motionN = 0
+    const prev = prevPixelsRef.current
+    if (prev && prev.length === data.length) {
+      for (let i = 0; i < data.length; i += 16) { // sparse sample
+        motion += Math.abs(data[i] - prev[i]) + Math.abs(data[i + 1] - prev[i + 1]) + Math.abs(data[i + 2] - prev[i + 2])
+        motionN++
+      }
+      motion = motionN > 0 ? Math.min(1, (motion / motionN) / 60) : 0
+    }
+    prevPixelsRef.current = new Uint8ClampedArray(data)
+
+    let sharpAcc = 0, sharpN = 0
+    for (let y = 4; y < H - 4; y += 3) {
+      for (let x = 4; x < W - 4; x += 3) {
+        const i = (y * W + x) * 4
+        const Y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+        const Yr = 0.299 * data[i + 4] + 0.587 * data[i + 5] + 0.114 * data[i + 6]
+        const Yd = 0.299 * data[(y + 1) * W * 4 + x * 4] + 0.587 * data[(y + 1) * W * 4 + x * 4 + 1] + 0.114 * data[(y + 1) * W * 4 + x * 4 + 2]
+        sharpAcc += Math.abs(Y - Yr) + Math.abs(Y - Yd)
+        sharpN++
+      }
+    }
+    const sharpness = sharpN > 0 ? Math.min(1, (sharpAcc / sharpN) / 35) : 0
 
     let skinPx = 0, totalLum = 0, cxAcc = 0, cyAcc = 0
     let minX = W, maxX = 0, minY = H, maxY = 0
-    const skinMask = new Uint8Array(W * H)
-    const lumArr = new Float32Array(W * H)
     for (let y = 0; y < H; y += 2) {
       for (let x = 0; x < W; x += 2) {
         const i = (y * W + x) * 4
@@ -136,10 +172,8 @@ export function FaceScanWizard() {
         const Cr = (r - Y) * 0.713 + 128
         const Cb = (b - Y) * 0.564 + 128
         totalLum += Y
-        lumArr[y * W + x] = Y
         if (Cr >= 133 && Cr <= 173 && Cb >= 77 && Cb <= 127 && Y > 40) {
           skinPx++; cxAcc += x; cyAcc += y
-          skinMask[y * W + x] = 1
           if (x < minX) minX = x; if (x > maxX) maxX = x
           if (y < minY) minY = y; if (y > maxY) maxY = y
         }
@@ -153,18 +187,28 @@ export function FaceScanWizard() {
 
     let faceBox: LiveMetrics["faceBox"] | undefined
     if (skinPx > sampledPx * 0.05 && maxX > minX && maxY > minY) {
-      // Tighten using centroid + std-dev to reject hands/neck blobs
       faceBox = { x: minX / W, y: minY / H, w: (maxX - minX) / W, h: (maxY - minY) / H }
     }
 
+    // ---- Pose estimation: face box centroid horizontal offset ----
+    // Note: video is mirrored. cx is in raw video space; user moves head LEFT in real life
+    // → mirrored video shows the face shifted to the RIGHT of center (cx > 0.5)
+    let pose: LiveMetrics["pose"] = "unknown"
+    if (faceBox) {
+      const offset = cx - 0.5
+      if (offset < -0.10) pose = "right"      // head turned right (real); face appears LEFT in mirror
+      else if (offset > 0.10) pose = "left"   // head turned left (real); face appears RIGHT in mirror
+      else pose = "front"
+    }
+
+    // ---- Spot / acne (kept for capture-time analysis but NOT shown live as labels) ----
     const spots: LiveMetrics["spots"] = []
     const counts = { acne: 0, darkcircle: 0, shine: 0, dark: 0 }
 
     if (faceBox && coverage > 0.06) {
       const stride = 10
       const fx0 = faceBox.x * W, fy0 = faceBox.y * H, fw = faceBox.w * W, fh = faceBox.h * H
-      // ---- Acne / spot detection inside face box ----
-      for (let y = Math.max(8, fy0 + fh * 0.15); y < Math.min(H - 8, fy0 + fh * 0.95); y += stride) {
+      for (let y = Math.max(8, fy0 + fh * 0.18); y < Math.min(H - 8, fy0 + fh * 0.95); y += stride) {
         for (let x = Math.max(8, fx0 + 4); x < Math.min(W - 8, fx0 + fw - 4); x += stride) {
           const i = (Math.floor(y) * W + Math.floor(x)) * 4
           const r = data[i], g = data[i + 1], b = data[i + 2]
@@ -174,24 +218,15 @@ export function FaceScanWizard() {
           if (!(Cr >= 133 && Cr <= 173 && Cb >= 77 && Cb <= 127)) continue
           const max = Math.max(r, g, b), min = Math.min(r, g, b)
           const sat = max === 0 ? 0 : (max - min) / max
-          if (Y > 205 && sat < 0.2) {
-            spots.push({ x: x / W, y: y / H, r: 7, type: "shine" }); counts.shine++; continue
-          }
-          // local 6px neighbour luminance
+          if (Y > 210 && sat < 0.18) { counts.shine++; continue }
           const j = ((Math.floor(y) - 6) * W + (Math.floor(x) - 6)) * 4
           const Yn = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2]
-          // ACNE: redder & darker than neighbour, with red dominance
-          if (Yn - Y > 22 && r - g > 12 && r - b > 8) {
-            spots.push({ x: x / W, y: y / H, r: 9, type: "acne" }); counts.acne++
-          } else if (Yn - Y > 32 && spots.length < 24) {
-            spots.push({ x: x / W, y: y / H, r: 7, type: "dark" }); counts.dark++
-          }
-          if (spots.length >= 28) break
+          if (Yn - Y > 24 && r - g > 14 && r - b > 10) counts.acne++
+          else if (Yn - Y > 32) counts.dark++
         }
-        if (spots.length >= 28) break
       }
 
-      // ---- Dark circles: compare under-eye band to cheek baseline ----
+      // ---- Dark circles (confidence-gated) ----
       const eyeBandY = fy0 + fh * 0.32
       const eyeBandH = fh * 0.14
       const cheekBandY = fy0 + fh * 0.55
@@ -212,24 +247,34 @@ export function FaceScanWizard() {
       }
       const leftEyeXs = fx0 + fw * 0.12, leftEyeXe = fx0 + fw * 0.42
       const rightEyeXs = fx0 + fw * 0.58, rightEyeXe = fx0 + fw * 0.88
-      const leftEyeLum = sampleBand(eyeBandY, eyeBandY + eyeBandH, leftEyeXs, leftEyeXe)
-      const rightEyeLum = sampleBand(eyeBandY, eyeBandY + eyeBandH, rightEyeXs, rightEyeXe)
-      const leftCheekLum = sampleBand(cheekBandY, cheekBandY + cheekBandH, leftEyeXs, leftEyeXe)
-      const rightCheekLum = sampleBand(cheekBandY, cheekBandY + cheekBandH, rightEyeXs, rightEyeXe)
-      // If under-eye is meaningfully darker than cheek, mark a dark-circle ROI
-      if (leftEyeLum > 0 && leftCheekLum > 0 && leftCheekLum - leftEyeLum > 8) {
-        spots.push({ x: (leftEyeXs + leftEyeXe) / 2 / W, y: (eyeBandY + eyeBandH * 0.5) / H, r: Math.max(eyeBandH, (leftEyeXe - leftEyeXs)) * 0.55, type: "darkcircle" })
+      const lE = sampleBand(eyeBandY, eyeBandY + eyeBandH, leftEyeXs, leftEyeXe)
+      const rE = sampleBand(eyeBandY, eyeBandY + eyeBandH, rightEyeXs, rightEyeXe)
+      const lC = sampleBand(cheekBandY, cheekBandY + cheekBandH, leftEyeXs, leftEyeXe)
+      const rC = sampleBand(cheekBandY, cheekBandY + cheekBandH, rightEyeXs, rightEyeXe)
+      // Strict confidence: cheek - eye luminance delta ≥ 14 AND consistent across consecutive frames
+      const leftDelta = lE > 0 && lC > 0 ? lC - lE : 0
+      const rightDelta = rE > 0 && rC > 0 ? rC - rE : 0
+      darkCircleHistRef.current.left = leftDelta >= 14 ? Math.min(5, darkCircleHistRef.current.left + 1) : Math.max(0, darkCircleHistRef.current.left - 1)
+      darkCircleHistRef.current.right = rightDelta >= 14 ? Math.min(5, darkCircleHistRef.current.right + 1) : Math.max(0, darkCircleHistRef.current.right - 1)
+      if (darkCircleHistRef.current.left >= 3) {
+        spots.push({ x: (leftEyeXs + leftEyeXe) / 2 / W, y: (eyeBandY + eyeBandH * 0.5) / H, r: Math.max(eyeBandH, (leftEyeXe - leftEyeXs)) * 0.55, type: "darkcircle", confident: true })
         counts.darkcircle++
       }
-      if (rightEyeLum > 0 && rightCheekLum > 0 && rightCheekLum - rightEyeLum > 8) {
-        spots.push({ x: (rightEyeXs + rightEyeXe) / 2 / W, y: (eyeBandY + eyeBandH * 0.5) / H, r: Math.max(eyeBandH, (rightEyeXe - rightEyeXs)) * 0.55, type: "darkcircle" })
+      if (darkCircleHistRef.current.right >= 3) {
+        spots.push({ x: (rightEyeXs + rightEyeXe) / 2 / W, y: (eyeBandY + eyeBandH * 0.5) / H, r: Math.max(eyeBandH, (rightEyeXe - rightEyeXs)) * 0.55, type: "darkcircle", confident: true })
         counts.darkcircle++
       }
     }
 
     const facePresent = coverage > 0.06
-    const centered = facePresent && Math.abs(cx - 0.5) < 0.18 && Math.abs(cy - 0.5) < 0.22 && brightness > 0.25 && brightness < 0.85
-    return { facePresent, centered, brightness, faceCoverage: coverage, faceBox, spots, counts }
+    const goodLight = brightness > 0.30 && brightness < 0.85
+    const centered = facePresent && Math.abs(cx - 0.5) < 0.20 && Math.abs(cy - 0.5) < 0.22 && goodLight
+    // Pose check vs activeAngle (computed in tick)
+    const poseOk = false  // placeholder; tick effect will set quality below using current activeAngle
+    // Quality: low motion + good sharpness + good light + centered face
+    const stillness = 1 - Math.min(1, motion * 1.4)
+    const quality = facePresent ? Math.max(0, Math.min(1, 0.30 * stillness + 0.30 * sharpness + 0.20 * (goodLight ? 1 : 0) + 0.20 * (centered ? 1 : 0))) : 0
+    return { facePresent, centered, brightness, faceCoverage: coverage, faceBox, spots, counts, motion, sharpness, poseOk, pose, quality }
   }, [])
 
   const renderOverlay = useCallback((m: LiveMetrics, t: number) => {
@@ -242,30 +287,30 @@ export function FaceScanWizard() {
     const cx = W / 2, cy = H / 2
     const ovalRX = W * 0.30, ovalRY = H * 0.42
 
-    // Soft vignette outside face oval guide
+    // Soft vignette outside oval
     ctx.save()
-    ctx.fillStyle = "rgba(0,0,0,0.28)"
+    ctx.fillStyle = "rgba(0,0,0,0.32)"
     ctx.fillRect(0, 0, W, H)
     ctx.globalCompositeOperation = "destination-out"
     ctx.beginPath(); ctx.ellipse(cx, cy, ovalRX, ovalRY, 0, 0, Math.PI * 2); ctx.fill()
     ctx.restore()
 
     // Face oval guide
+    const oneGood = m.centered && m.motion < 0.18 && m.sharpness > 0.18
     ctx.lineWidth = 2.5
     ctx.setLineDash([10, 8])
-    ctx.strokeStyle = m.centered ? "rgba(16,185,129,0.95)" : m.facePresent ? "rgba(245,158,11,0.95)" : "rgba(255,255,255,0.55)"
+    ctx.strokeStyle = oneGood ? "rgba(16,185,129,0.95)" : m.facePresent ? "rgba(245,158,11,0.95)" : "rgba(255,255,255,0.55)"
     ctx.beginPath(); ctx.ellipse(cx, cy, ovalRX, ovalRY, 0, 0, Math.PI * 2); ctx.stroke()
     ctx.setLineDash([])
 
-    // Live face bounding box (mirror flipped because video is scaleX(-1))
+    // Live face bounding box (mirror flipped)
     if (m.faceBox) {
       const fx = (1 - m.faceBox.x - m.faceBox.w) * W
       const fy = m.faceBox.y * H
       const fw = m.faceBox.w * W
       const fh = m.faceBox.h * H
-      ctx.strokeStyle = m.centered ? "rgba(16,185,129,0.9)" : "rgba(99,102,241,0.85)"
+      ctx.strokeStyle = oneGood ? "rgba(16,185,129,0.9)" : "rgba(99,102,241,0.85)"
       ctx.lineWidth = 2
-      // Corner brackets only (more "pro scanner" look)
       const corner = Math.min(fw, fh) * 0.12
       const drawCorner = (x: number, y: number, dx: number, dy: number) => {
         ctx.beginPath(); ctx.moveTo(x + dx * corner, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * corner); ctx.stroke()
@@ -274,18 +319,9 @@ export function FaceScanWizard() {
       drawCorner(fx + fw, fy, -1, 1)
       drawCorner(fx, fy + fh, 1, -1)
       drawCorner(fx + fw, fy + fh, -1, -1)
-
-      // Face label
-      ctx.fillStyle = "rgba(16,185,129,0.95)"
-      ctx.font = "600 11px ui-sans-serif, system-ui"
-      const lw = ctx.measureText("FACE").width + 12
-      ctx.fillRect(fx, fy - 18, lw, 16)
-      ctx.fillStyle = "#fff"
-      ctx.fillText("FACE", fx + 6, fy - 6)
     }
 
-    if (m.centered) {
-      // Sweep line
+    if (oneGood) {
       const sweepY = cy - ovalRY + ((t / 10) % (ovalRY * 2))
       const grad = ctx.createLinearGradient(0, sweepY - 32, 0, sweepY + 32)
       grad.addColorStop(0, "rgba(16,185,129,0)")
@@ -295,50 +331,41 @@ export function FaceScanWizard() {
       ctx.beginPath(); ctx.ellipse(cx, sweepY, ovalRX, 6, 0, 0, Math.PI * 2); ctx.fill()
     }
 
-    // Detections — circles + labels
-    const labelFor = (type: string) =>
-      type === "acne" ? { txt: "ACNE", color: "#ef4444" } :
-      type === "darkcircle" ? { txt: "DARK CIRCLE", color: "#6366f1" } :
-      type === "shine" ? { txt: "OIL", color: "#eab308" } :
-      { txt: "SPOT", color: "#a855f7" }
-
+    // Confident dark-circle ellipses ONLY (no acne / spot labels live to avoid noise)
     for (const s of m.spots) {
-      // Mirror x because video is flipped
+      if (s.type !== "darkcircle" || !s.confident) continue
       const sx = (1 - s.x) * W, sy = s.y * H
-      const meta = labelFor(s.type)
-      ctx.strokeStyle = meta.color
-      ctx.lineWidth = s.type === "darkcircle" ? 2.5 : 2
+      const radius = s.r * W * 0.5
       const pulse = 1 + 0.18 * Math.sin(t / 240)
-      const radius = (s.type === "darkcircle" ? s.r * W * 0.5 : s.r) * pulse
-      if (s.type === "darkcircle") {
-        // Ellipse for under-eye
-        ctx.setLineDash([5, 4])
-        ctx.beginPath(); ctx.ellipse(sx, sy, radius * 1.6, radius * 0.7, 0, 0, Math.PI * 2); ctx.stroke()
-        ctx.setLineDash([])
-      } else {
-        ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); ctx.stroke()
-      }
-      // Mini label badge for acne and dark circles only (avoid clutter)
-      if (s.type === "acne" || s.type === "darkcircle") {
-        ctx.font = "600 9px ui-sans-serif, system-ui"
-        const tw = ctx.measureText(meta.txt).width + 8
-        const lx = sx - tw / 2
-        const ly = sy - radius - 14
-        ctx.fillStyle = meta.color
-        ctx.fillRect(lx, ly, tw, 12)
-        ctx.fillStyle = "#fff"
-        ctx.fillText(meta.txt, lx + 4, ly + 9)
-      }
+      ctx.strokeStyle = "#6366f1"
+      ctx.lineWidth = 2.5
+      ctx.setLineDash([6, 5])
+      ctx.beginPath(); ctx.ellipse(sx, sy, radius * 1.6 * pulse, radius * 0.7 * pulse, 0, 0, Math.PI * 2); ctx.stroke()
+      ctx.setLineDash([])
+      // Compact label (only for the confident dark-circle markers)
+      ctx.font = "600 9px ui-sans-serif, system-ui"
+      const txt = "DARK CIRCLE"
+      const tw = ctx.measureText(txt).width + 8
+      ctx.fillStyle = "#6366f1"
+      ctx.fillRect(sx - tw / 2, sy - radius - 14, tw, 12)
+      ctx.fillStyle = "#fff"
+      ctx.fillText(txt, sx - tw / 2 + 4, sy - radius - 5)
     }
   }, [])
 
-  const captureCurrent = useCallback(() => {
+  // Snapshot current frame to a JPEG data URL with a quality score (used by best-frame buffer)
+  const snapshotFrame = useCallback((): { dataUrl: string; quality: number } | null => {
     const v = videoRef.current; const c = captureRef.current
-    if (!v || !c) return
+    if (!v || !c || !v.videoWidth) return null
     c.width = v.videoWidth; c.height = v.videoHeight
-    const ctx = c.getContext("2d"); if (!ctx) return
+    const ctx = c.getContext("2d"); if (!ctx) return null
     ctx.drawImage(v, 0, 0)
-    const dataUrl = c.toDataURL("image/jpeg", 0.92)
+    return { dataUrl: c.toDataURL("image/jpeg", 0.94), quality: 0 }
+  }, [])
+
+  const commitBestFrame = useCallback(() => {
+    if (!bestRef.current.dataUrl) return false
+    const dataUrl = bestRef.current.dataUrl
     setAngles((a) => {
       const next = { ...a, [activeAngle]: dataUrl }
       const idx = ANGLES.findIndex((x) => x.id === activeAngle)
@@ -348,27 +375,69 @@ export function FaceScanWizard() {
       }
       return next
     })
+    bestRef.current = { score: 0, dataUrl: null }
+    darkCircleHistRef.current = { left: 0, right: 0 }
     lastStableRef.current = 0; setStableMs(0)
+    return true
   }, [activeAngle])
+
+  const captureCurrent = useCallback(() => {
+    // Manual capture: just take the current frame
+    const snap = snapshotFrame(); if (!snap) return
+    bestRef.current = { score: 1, dataUrl: snap.dataUrl }
+    commitBestFrame()
+  }, [snapshotFrame, commitBestFrame])
 
   useEffect(() => {
     if (!stream) return
     let raf = 0; let prevTs = performance.now()
+    let lastSampleAt = 0
+    const SAMPLE_EVERY_MS = 220
     const tick = (ts: number) => {
       const dt = ts - prevTs; prevTs = ts
       const m = analyzeFrame()
       if (m) {
-        setLive(m); renderOverlay(m, ts)
-        if (autoCapture && tab === "scan" && m.centered && !angles[activeAngle]) {
-          lastStableRef.current += dt; setStableMs(lastStableRef.current)
-          if (lastStableRef.current > 1100) captureCurrent()
-        } else { lastStableRef.current = 0; setStableMs(0) }
+        // pose check vs active angle
+        const targetPose: LiveMetrics["pose"] = activeAngle === "front" ? "front" : activeAngle === "left" ? "left" : "right"
+        const poseOk = m.pose === targetPose
+        const enriched: LiveMetrics = { ...m, poseOk }
+        setLive(enriched); renderOverlay(enriched, ts)
+
+        const conditionsGood =
+          autoCapture && tab === "scan" && !angles[activeAngle] &&
+          m.facePresent && m.centered && poseOk &&
+          m.motion < 0.18 && m.sharpness > 0.18
+
+        if (conditionsGood) {
+          lastStableRef.current += dt
+          setStableMs(lastStableRef.current)
+          // Sample a candidate frame periodically; keep the best by quality
+          if (ts - lastSampleAt > SAMPLE_EVERY_MS) {
+            lastSampleAt = ts
+            const snap = snapshotFrame()
+            if (snap && m.quality > bestRef.current.score) {
+              bestRef.current = { score: m.quality, dataUrl: snap.dataUrl }
+            }
+          }
+          if (lastStableRef.current >= HOLD_MS) {
+            // 8s reached → commit best frame (or current if none yet)
+            if (!bestRef.current.dataUrl) {
+              const snap = snapshotFrame()
+              if (snap) bestRef.current = { score: m.quality, dataUrl: snap.dataUrl }
+            }
+            commitBestFrame()
+          }
+        } else {
+          // Reset progress if conditions break, but keep best frame buffer (small grace)
+          lastStableRef.current = Math.max(0, lastStableRef.current - dt * 1.5)
+          setStableMs(lastStableRef.current)
+        }
       }
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [stream, analyzeFrame, renderOverlay, autoCapture, activeAngle, angles, tab, captureCurrent])
+  }, [stream, analyzeFrame, renderOverlay, autoCapture, activeAngle, angles, tab, snapshotFrame, commitBestFrame])
 
   // Auto-analyze once all 3 angles are captured
   const autoAnalyzedRef = useRef(false)
@@ -423,7 +492,7 @@ export function FaceScanWizard() {
           </Badge>
           <h2 className="text-3xl md:text-4xl font-bold mb-2">Scan your skin</h2>
           <p className="text-muted-foreground max-w-xl mx-auto">
-            Just look into the camera. We auto-detect your face, capture three angles, and circle acne and dark circles live — no buttons needed.
+            Hold steady for 8 seconds per angle while we capture the sharpest frame. Just follow the on-screen arrows to turn — no buttons needed.
           </p>
         </div>
 
@@ -467,42 +536,59 @@ export function FaceScanWizard() {
                     <canvas ref={analyzerRef} className="hidden" />
 
                     {stream && (
-                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
                         <div className={`px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur shadow ${
-                          live.centered ? "bg-emerald-500/90 text-white" :
-                          live.facePresent ? "bg-amber-500/90 text-white" :
-                          "bg-black/60 text-white"
+                          !live.facePresent ? "bg-black/65 text-white" :
+                          !live.centered ? "bg-amber-500/90 text-white" :
+                          !live.poseOk ? "bg-indigo-500/90 text-white" :
+                          live.motion >= 0.18 ? "bg-orange-500/90 text-white" :
+                          live.sharpness < 0.18 ? "bg-orange-500/90 text-white" :
+                          live.brightness < 0.30 ? "bg-orange-500/90 text-white" :
+                          angles[activeAngle] ? "bg-emerald-500/90 text-white" :
+                          "bg-emerald-500/90 text-white"
                         }`}>
-                          {live.centered
-                            ? (angles[activeAngle] ? "✓ Captured" : "✓ Hold steady… auto-capturing")
-                            : live.facePresent ? "Center your face in the oval" : "Looking for your face…"}
+                          {!live.facePresent ? "Looking for your face…" :
+                           !live.centered ? "Center your face in the oval" :
+                           !live.poseOk ? (activeAngle === "left" ? "Slowly turn your head LEFT" : activeAngle === "right" ? "Slowly turn your head RIGHT" : "Look straight at the camera") :
+                           live.brightness < 0.30 ? "Need more light" :
+                           live.motion >= 0.18 ? "Hold still — slight shake detected" :
+                           live.sharpness < 0.18 ? "Hold still — image is blurry" :
+                           angles[activeAngle] ? "✓ Captured" :
+                           "✓ Holding steady — capturing best frame…"}
                         </div>
-                        <div className="flex flex-wrap gap-1.5 justify-end max-w-[60%]">
-                          {live.counts.acne > 0 && (
-                            <div className="px-2 py-1 rounded-full text-[10px] font-semibold bg-red-500/90 text-white backdrop-blur shadow">
-                              {live.counts.acne} acne
-                            </div>
-                          )}
+                        <div className="flex flex-wrap gap-1.5 justify-end max-w-[55%]">
                           {live.counts.darkcircle > 0 && (
                             <div className="px-2 py-1 rounded-full text-[10px] font-semibold bg-indigo-500/90 text-white backdrop-blur shadow">
                               {live.counts.darkcircle} dark circle{live.counts.darkcircle !== 1 ? "s" : ""}
                             </div>
                           )}
-                          {live.counts.shine > 0 && (
-                            <div className="px-2 py-1 rounded-full text-[10px] font-semibold bg-yellow-500/90 text-white backdrop-blur shadow">
-                              {live.counts.shine} oil
-                            </div>
-                          )}
                           <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
-                            {Math.round(live.brightness * 100)}% light
+                            ☼ {Math.round(live.brightness * 100)}%
+                          </div>
+                          <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
+                            ⌖ Q {Math.round(live.quality * 100)}
                           </div>
                         </div>
                       </div>
                     )}
 
-                    {stream && live.centered && !angles[activeAngle] && stableMs > 0 && (
+                    {/* Animated movement guide (left/right turns) */}
+                    {stream && live.facePresent && !live.poseOk && !angles[activeAngle] && activeAngle !== "front" && (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <MovementGuide direction={activeAngle as "left" | "right"} />
+                      </div>
+                    )}
+
+                    {/* 8-second progress ring (bottom center) */}
+                    {stream && stableMs > 0 && !angles[activeAngle] && (
+                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-none">
+                        <HoldProgress ms={stableMs} total={8000} />
+                      </div>
+                    )}
+
+                    {stream && (
                       <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/30">
-                        <div className="h-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-all" style={{ width: `${Math.min(100, (stableMs / 1100) * 100)}%` }} />
+                        <div className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500 transition-all" style={{ width: `${Math.min(100, (stableMs / 8000) * 100)}%` }} />
                       </div>
                     )}
 
@@ -528,10 +614,9 @@ export function FaceScanWizard() {
                   )}
 
                   <div className="flex flex-wrap gap-3 text-xs text-muted-foreground justify-center pt-2">
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border-2 border-red-500" /> Acne</span>
-                    <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-full border-2 border-indigo-500 border-dashed" /> Dark circles</span>
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border-2 border-yellow-500" /> Oil / shine</span>
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border-2 border-purple-500" /> Dark spots</span>
+                    <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-full border-2 border-indigo-500 border-dashed" /> Dark circles (only when confident)</span>
+                    <span>·</span>
+                    <span>Acne &amp; spots are confirmed in the full report after scan</span>
                   </div>
                 </TabsContent>
 
@@ -846,6 +931,54 @@ function RegionBar({ label, value, color }: { label: string; value: number; colo
     <div>
       <div className="flex justify-between text-[10px] text-muted-foreground mb-0.5"><span>{label}</span><span>{Math.round(value)}</span></div>
       <div className="h-1.5 bg-muted rounded-full overflow-hidden"><div className={`h-full ${color}`} style={{ width: `${Math.min(100, value)}%` }} /></div>
+    </div>
+  )
+}
+
+function MovementGuide({ direction }: { direction: "left" | "right" }) {
+  const Icon = direction === "left" ? ArrowLeft : ArrowRight
+  return (
+    <div className="flex flex-col items-center gap-2 select-none">
+      <div className={`relative ${direction === "left" ? "" : "scale-x-[-1]"}`}>
+        <div className="w-24 h-24 rounded-full bg-indigo-500/15 backdrop-blur flex items-center justify-center animate-pulse">
+          <div
+            className="w-16 h-16 rounded-full bg-indigo-500/95 text-white flex items-center justify-center shadow-2xl"
+            style={{ animation: "skin-slide 1.4s ease-in-out infinite" }}
+          >
+            <Icon className="w-9 h-9" strokeWidth={2.5} />
+          </div>
+        </div>
+        <style>{`
+          @keyframes skin-slide {
+            0%, 100% { transform: translateX(0); }
+            50% { transform: translateX(-22px); }
+          }
+        `}</style>
+      </div>
+      <div className="px-3 py-1.5 rounded-full bg-indigo-600/95 text-white text-xs font-semibold shadow-lg">
+        Turn your head {direction.toUpperCase()}
+      </div>
+    </div>
+  )
+}
+
+function HoldProgress({ ms, total }: { ms: number; total: number }) {
+  const pct = Math.min(100, (ms / total) * 100)
+  const r = 22
+  const c = 2 * Math.PI * r
+  const offset = c - (pct / 100) * c
+  const sec = Math.max(0, Math.ceil((total - ms) / 1000))
+  return (
+    <div className="relative w-14 h-14 bg-black/55 rounded-full backdrop-blur shadow-lg flex items-center justify-center">
+      <svg viewBox="0 0 56 56" className="absolute inset-0 -rotate-90 w-full h-full">
+        <circle cx="28" cy="28" r={r} fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="4" />
+        <circle
+          cx="28" cy="28" r={r} fill="none" stroke="#10b981" strokeWidth="4" strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={offset}
+          style={{ transition: "stroke-dashoffset 0.18s linear" }}
+        />
+      </svg>
+      <div className="text-white font-bold text-sm tabular-nums">{sec}s</div>
     </div>
   )
 }
