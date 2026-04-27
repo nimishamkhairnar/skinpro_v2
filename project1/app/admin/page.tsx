@@ -16,6 +16,14 @@ import {
   Server,
   Home,
   Sparkles,
+  Database,
+  TrendingUp,
+  Package,
+  Search,
+  Download,
+  RefreshCw,
+  Filter,
+  Star,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -55,6 +63,12 @@ export default function AdminPage() {
   const { user, isLoading, logout } = useAuth()
   const router = useRouter()
   const [mlServerStatus, setMlServerStatus] = useState<"online" | "offline" | "checking">("checking")
+  const [serverInfo, setServerInfo] = useState<any>(null)
+  const [liveHistory, setLiveHistory] = useState<any[]>([])
+  const [products, setProducts] = useState<any[]>([])
+  const [productSearch, setProductSearch] = useState("")
+  const [productTier, setProductTier] = useState<string>("")
+  const [activeTab, setActiveTab] = useState<"overview" | "scans" | "products" | "system">("overview")
 
   useEffect(() => {
     if (!isLoading && (!user || user.role !== "admin")) {
@@ -67,12 +81,82 @@ export default function AdminPage() {
       try {
         const res = await fetch("/api/predict", { method: "GET" })
         setMlServerStatus("online")
+        try {
+          const r2 = await fetch("/api/products?")
+          const j = await r2.json()
+          setServerInfo({ products: j.count || 0 })
+        } catch {}
       } catch {
         setMlServerStatus("offline")
       }
     }
     checkServer()
   }, [])
+
+  // Load live data from localStorage
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("skinpro:history")
+      if (raw) setLiveHistory(JSON.parse(raw))
+    } catch {}
+    fetch("/api/products?")
+      .then(r => r.json())
+      .then(j => setProducts(j.items || []))
+      .catch(() => {})
+  }, [])
+
+  const refreshAll = async () => {
+    try {
+      const raw = localStorage.getItem("skinpro:history")
+      setLiveHistory(raw ? JSON.parse(raw) : [])
+      const r = await fetch("/api/products?")
+      const j = await r.json()
+      setProducts(j.items || [])
+      const res = await fetch("/api/predict", { method: "GET" })
+      setMlServerStatus("online")
+    } catch { setMlServerStatus("offline") }
+  }
+
+  const exportData = () => {
+    const data = { history: liveHistory, exportedAt: new Date().toISOString() }
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement("a")
+    a.href = url; a.download = `skinpro-export-${Date.now()}.json`; a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  // Derived live stats
+  const realStats = (() => {
+    if (liveHistory.length === 0) return null
+    const avgScore = liveHistory.reduce((s, h) => s + (h.overall || 0), 0) / liveHistory.length
+    const last7 = liveHistory.filter(h => Date.now() - h.ts < 7 * 86400000).length
+    const last30 = liveHistory.filter(h => Date.now() - h.ts < 30 * 86400000).length
+    const skinTypes: Record<string, number> = {}
+    liveHistory.forEach(h => { skinTypes[h.skinType || "Unknown"] = (skinTypes[h.skinType || "Unknown"] || 0) + 1 })
+    return { avgScore, last7, last30, skinTypes, total: liveHistory.length }
+  })()
+
+  // Last 14 days bar chart
+  const dailyChart = (() => {
+    const map: Record<string, number> = {}
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i)
+      map[d.toISOString().slice(0, 10)] = 0
+    }
+    liveHistory.forEach(h => { if (map[h.date] !== undefined) map[h.date]++ })
+    const max = Math.max(1, ...Object.values(map))
+    return Object.entries(map).map(([d, c]) => ({ d, c, pct: (c / max) * 100 }))
+  })()
+
+  const filteredProducts = products.filter(p => {
+    if (productTier && p.tier !== productTier) return false
+    if (productSearch) {
+      const q = productSearch.toLowerCase()
+      return p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || (p.concerns || []).some((c: string) => c.includes(q))
+    }
+    return true
+  })
 
   const handleLogout = async () => {
     await logout()
@@ -123,12 +207,18 @@ export default function AdminPage() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Page Title */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-3xl font-bold text-foreground tracking-tight">Dashboard</h1>
             <p className="text-muted-foreground mt-1">Overview of SkinInsight AI platform analytics</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button variant="outline" size="sm" onClick={refreshAll} className="gap-1.5 h-9">
+              <RefreshCw className="w-3.5 h-3.5" /> Refresh
+            </Button>
+            <Button variant="outline" size="sm" onClick={exportData} className="gap-1.5 h-9" disabled={liveHistory.length === 0}>
+              <Download className="w-3.5 h-3.5" /> Export
+            </Button>
             <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-sm ${
               mlServerStatus === "online"
                 ? "bg-green-500/10 border-green-500/20 text-green-600 dark:text-green-400"
@@ -140,11 +230,202 @@ export default function AdminPage() {
               <div className={`w-2 h-2 rounded-full ${
                 mlServerStatus === "online" ? "bg-green-500" : mlServerStatus === "offline" ? "bg-red-500" : "bg-yellow-500 animate-pulse"
               }`} />
-              ML Server: {mlServerStatus === "checking" ? "Checking..." : mlServerStatus}
+              ML: {mlServerStatus === "checking" ? "Checking..." : mlServerStatus}
             </div>
           </div>
         </div>
 
+        {/* Tabs */}
+        <div className="flex items-center gap-1 mb-6 border-b border-border overflow-x-auto">
+          {([
+            { id: "overview", label: "Overview", icon: BarChart3 },
+            { id: "scans", label: "Live scans", icon: Activity, badge: liveHistory.length },
+            { id: "products", label: "Products", icon: Package, badge: products.length },
+            { id: "system", label: "System", icon: Server },
+          ] as const).map(t => {
+            const Icon = t.icon
+            const isActive = activeTab === t.id
+            return (
+              <button
+                key={t.id}
+                onClick={() => setActiveTab(t.id as any)}
+                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+                  isActive
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground hover:border-border"
+                }`}
+              >
+                <Icon className="w-4 h-4" /> {t.label}
+                {"badge" in t && t.badge !== undefined && t.badge > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${isActive ? "bg-primary text-primary-foreground" : "bg-muted text-foreground"}`}>{t.badge}</span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* ── Live activity tab ── */}
+        {activeTab === "scans" && (
+          <div className="space-y-6">
+            {realStats ? (
+              <>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Total scans</div><div className="text-3xl font-bold">{realStats.total}</div></CardContent></Card>
+                  <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Last 7 days</div><div className="text-3xl font-bold">{realStats.last7}</div></CardContent></Card>
+                  <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Last 30 days</div><div className="text-3xl font-bold">{realStats.last30}</div></CardContent></Card>
+                  <Card><CardContent className="p-4"><div className="text-xs text-muted-foreground">Avg score</div><div className="text-3xl font-bold">{Math.round(realStats.avgScore)}</div></CardContent></Card>
+                </div>
+
+                <Card>
+                  <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><TrendingUp className="w-5 h-5 text-primary" /> Activity (last 14 days)</CardTitle></CardHeader>
+                  <CardContent>
+                    <div className="flex items-end gap-1.5 h-40">
+                      {dailyChart.map(({ d, c, pct }) => (
+                        <div key={d} className="flex-1 flex flex-col items-center justify-end gap-1 group">
+                          <div className="text-[10px] text-muted-foreground opacity-0 group-hover:opacity-100 transition">{c}</div>
+                          <div className="w-full bg-primary/20 hover:bg-primary/40 transition rounded-t" style={{ height: `${Math.max(2, pct)}%` }} title={`${d}: ${c} scan(s)`} />
+                          <div className="text-[9px] text-muted-foreground">{d.slice(8)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Database className="w-5 h-5 text-primary" /> Recent scan log (live)</CardTitle></CardHeader>
+                  <CardContent>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
+                            <th className="py-2 px-3">Date</th>
+                            <th className="py-2 px-3">Score</th>
+                            <th className="py-2 px-3">Skin type</th>
+                            <th className="py-2 px-3">Top concern</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[...liveHistory].reverse().slice(0, 20).map((h, i) => {
+                            const top = h.concerns ? Object.entries(h.concerns).sort((a: any, b: any) => b[1] - a[1])[0] : null
+                            return (
+                              <tr key={i} className="border-b border-border/30 hover:bg-muted/30">
+                                <td className="py-2.5 px-3 font-mono text-xs">{new Date(h.ts).toLocaleString()}</td>
+                                <td className="py-2.5 px-3">
+                                  <span className={`inline-flex px-2 py-0.5 rounded text-xs font-semibold ${
+                                    h.overall >= 75 ? "bg-emerald-500/10 text-emerald-600" :
+                                    h.overall >= 60 ? "bg-emerald-300/20 text-emerald-700" :
+                                    h.overall >= 45 ? "bg-yellow-400/20 text-yellow-700" :
+                                    "bg-red-500/10 text-red-600"
+                                  }`}>{Math.round(h.overall)}</span>
+                                </td>
+                                <td className="py-2.5 px-3">{h.skinType || "—"}</td>
+                                <td className="py-2.5 px-3 capitalize">
+                                  {top ? <span><span className="font-medium">{(top[0] as string).replace("_"," ")}</span> <span className="text-xs text-muted-foreground ml-1">({Math.round(top[1] as number)})</span></span> : "—"}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    {liveHistory.length === 0 && <div className="text-center text-muted-foreground py-6 text-sm">No live scans yet — run a scan from the home page.</div>}
+                  </CardContent>
+                </Card>
+              </>
+            ) : (
+              <Card><CardContent className="p-10 text-center text-sm text-muted-foreground">No live scan data yet. Use the app to run a scan and it will appear here.</CardContent></Card>
+            )}
+          </div>
+        )}
+
+        {/* ── Products tab ── */}
+        {activeTab === "products" && (
+          <div className="space-y-4">
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex-1 min-w-[200px] relative">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                      type="text"
+                      value={productSearch}
+                      onChange={e => setProductSearch(e.target.value)}
+                      placeholder="Search by name, brand, or concern…"
+                      className="w-full pl-9 pr-3 py-2 rounded-md border bg-background text-sm"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 rounded-md border p-0.5 bg-muted/30">
+                    {["", "drugstore", "affordable", "premium"].map(t => (
+                      <button key={t} onClick={() => setProductTier(t)} className={`text-xs px-3 py-1.5 rounded capitalize transition ${productTier === t ? "bg-background shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"}`}>{t || "All"}</button>
+                    ))}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-wider text-muted-foreground">
+                        <th className="py-3 px-3">Product</th>
+                        <th className="py-3 px-3">Brand</th>
+                        <th className="py-3 px-3">Tier</th>
+                        <th className="py-3 px-3">Price</th>
+                        <th className="py-3 px-3">Rating</th>
+                        <th className="py-3 px-3">Concerns</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredProducts.map((p, i) => (
+                        <tr key={i} className="border-b border-border/30 hover:bg-muted/30">
+                          <td className="py-3 px-3 font-medium">{p.name}</td>
+                          <td className="py-3 px-3 text-muted-foreground">{p.brand}</td>
+                          <td className="py-3 px-3"><span className="inline-flex px-2 py-0.5 rounded bg-muted text-xs capitalize">{p.tier}</span></td>
+                          <td className="py-3 px-3 font-semibold tabular-nums">{p.price}</td>
+                          <td className="py-3 px-3"><span className="inline-flex items-center gap-1 text-xs"><Star className="w-3 h-3 fill-amber-400 text-amber-400" />{p.rating?.toFixed(1) || "—"}</span></td>
+                          <td className="py-3 px-3"><div className="flex flex-wrap gap-1">{(p.concerns || []).slice(0, 3).map((c: string, j: number) => <span key={j} className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] capitalize">{c.replace("_", " ")}</span>)}</div></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {filteredProducts.length === 0 && <div className="text-center text-muted-foreground py-10 text-sm">No products match your filter.</div>}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* ── System tab ── */}
+        {activeTab === "system" && (
+          <div className="grid md:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Server className="w-5 h-5 text-primary" /> ML Server</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <div className="flex justify-between"><span className="text-muted-foreground">Status</span><span className={`font-semibold ${mlServerStatus === "online" ? "text-emerald-600" : mlServerStatus === "offline" ? "text-rose-600" : "text-amber-600"}`}>{mlServerStatus}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">URL</span><span className="font-mono text-xs">/api/predict</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Catalog size</span><span className="font-semibold">{products.length} products</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Uptime check</span><span className="text-xs text-muted-foreground">on demand</span></div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader><CardTitle className="flex items-center gap-2 text-lg"><Database className="w-5 h-5 text-primary" /> Local data</CardTitle></CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <div className="flex justify-between"><span className="text-muted-foreground">Scan history</span><span className="font-semibold">{liveHistory.length} entries</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">Storage used</span><span className="font-mono text-xs">~{Math.round(JSON.stringify(liveHistory).length / 1024)} KB</span></div>
+                <div className="pt-3 border-t flex gap-2">
+                  <Button size="sm" variant="outline" onClick={exportData} disabled={liveHistory.length === 0}>Export JSON</Button>
+                  <Button size="sm" variant="ghost" onClick={() => { if (confirm("Clear all local scan history?")) { localStorage.removeItem("skinpro:history"); setLiveHistory([]) } }} className="text-rose-600 hover:text-rose-700">Clear history</Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* Hide overview cards behind tab toggle */}
+        {activeTab === "overview" && (
+        <>
         {/* Stats Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           {stats.map((stat) => (
@@ -345,6 +626,8 @@ export default function AdminPage() {
             </CardContent>
           </Card>
         </div>
+        </>
+        )}
       </main>
     </div>
   )

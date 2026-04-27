@@ -8,11 +8,12 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import {
   Camera, Upload, CheckCircle2, Loader2, RefreshCw, Sparkles, Activity, Sun, Droplets, Flame, Wind, Eye, Heart, Layers, Zap, ShieldCheck,
   Image as ImageIcon, ScanFace, AlertTriangle, TrendingUp, Pill, MapPin, Share2, Download, Moon, Circle, ArrowLeft, ArrowRight,
+  ChevronRight, Info, Target, Award, Bookmark, Clock, Filter,
 } from "lucide-react"
 const ANGLES = [
   { id: "front", label: "Front", hint: "Look straight at the camera", emoji: "😊" },
-  { id: "left", label: "Left side", hint: "Slowly turn your head right", emoji: "↩️" },
-  { id: "right", label: "Right side", hint: "Slowly turn your head left", emoji: "↪️" },
+  { id: "left", label: "Look left", hint: "Slowly turn your head to your LEFT", emoji: "⬅️" },
+  { id: "right", label: "Look right", hint: "Slowly turn your head to your RIGHT", emoji: "➡️" },
 ] as const
 type AngleId = typeof ANGLES[number]["id"]
 
@@ -50,6 +51,21 @@ const CONCERN_META: Record<string, { icon: any; label: string; positive?: boolea
 }
 const REGION_LABELS: Record<string, string> = {
   forehead: "Forehead", left_cheek: "Left cheek", right_cheek: "Right cheek", nose: "Nose / T-zone", chin: "Chin",
+}
+
+const CONCERN_INFO: Record<string, { what: string; quickAction: string }> = {
+  acne: { what: "Inflamed pores from oil, bacteria & dead skin.", quickAction: "Use a 2% salicylic acid wash 3×/week." },
+  pigmentation: { what: "Dark spots from sun, hormones or old breakouts.", quickAction: "Daily SPF 50 + Vitamin C in the morning." },
+  redness: { what: "Visible irritation from a compromised barrier.", quickAction: "Switch to fragrance-free, calming products with cica." },
+  oiliness: { what: "Excess sebum production on the T-zone.", quickAction: "Use niacinamide serum & blot, don't over-wash." },
+  dryness: { what: "Skin lacks oil; can feel tight or flaky.", quickAction: "Layer hyaluronic acid then a ceramide cream." },
+  pores: { what: "Enlarged openings, often paired with oil.", quickAction: "Try a BHA exfoliant 2×/week and retinoid at night." },
+  wrinkles: { what: "Loss of collagen — fine lines and creases.", quickAction: "Nightly retinoid + daily SPF prevent more damage." },
+  dullness: { what: "Buildup of dead cells reducing glow.", quickAction: "Gentle AHA exfoliation + Vitamin C serum." },
+  dark_circles: { what: "Pigment, vessels or shadow under the eyes.", quickAction: "Caffeine + peptide eye cream and proper sleep." },
+  blackheads: { what: "Oxidized clogged pores on nose/chin.", quickAction: "Salicylic acid + clay mask once a week." },
+  hydration: { what: "Water content of your skin.", quickAction: "Drink water and use humectants like glycerin daily." },
+  evenness: { what: "Uniformity of your skin tone.", quickAction: "Vitamin C + SPF improves tone over weeks." },
 }
 
 function severityClass(score: number, positive = false) {
@@ -190,15 +206,37 @@ export function FaceScanWizard() {
       faceBox = { x: minX / W, y: minY / H, w: (maxX - minX) / W, h: (maxY - minY) / H }
     }
 
-    // ---- Pose estimation: face box centroid horizontal offset ----
-    // Note: video is mirrored. cx is in raw video space; user moves head LEFT in real life
-    // → mirrored video shows the face shifted to the RIGHT of center (cx > 0.5)
+    // ---- Pose estimation: skin-density asymmetry inside face box (robust) ----
+    // When user turns head LEFT in real life, more of the right side of their face
+    // becomes visible to the camera, so skin density inside the face box skews
+    // toward the LEFT half (in raw, un-mirrored video pixels).
     let pose: LiveMetrics["pose"] = "unknown"
-    if (faceBox) {
-      const offset = cx - 0.5
-      if (offset < -0.10) pose = "right"      // head turned right (real); face appears LEFT in mirror
-      else if (offset > 0.10) pose = "left"   // head turned left (real); face appears RIGHT in mirror
-      else pose = "front"
+    if (faceBox && skinPx > 100) {
+      const fx0 = faceBox.x * W
+      const fw = faceBox.w * W
+      const midX = fx0 + fw / 2
+      let leftSkin = 0, rightSkin = 0
+      for (let y = 0; y < H; y += 2) {
+        for (let x = 0; x < W; x += 2) {
+          const i = (y * W + x) * 4
+          const r = data[i], g = data[i + 1], b = data[i + 2]
+          const Y = 0.299 * r + 0.587 * g + 0.114 * b
+          const Cr = (r - Y) * 0.713 + 128
+          const Cb = (b - Y) * 0.564 + 128
+          if (Cr >= 133 && Cr <= 173 && Cb >= 77 && Cb <= 127 && Y > 40 && x >= fx0 && x <= fx0 + fw) {
+            if (x < midX) leftSkin++; else rightSkin++
+          }
+        }
+      }
+      const total = leftSkin + rightSkin
+      const skew = total > 0 ? (leftSkin - rightSkin) / total : 0
+      // Aspect ratio also drops when face is turned (narrower)
+      const ar = faceBox.w / Math.max(0.001, faceBox.h)
+      const turned = ar < 0.78  // front faces typically have ar ~0.8-0.95
+      if (Math.abs(skew) < 0.14 && !turned) pose = "front"
+      else if (skew > 0.14) pose = "left"   // skin denser on left of face box → user turned left
+      else if (skew < -0.14) pose = "right" // skin denser on right → user turned right
+      else pose = "front" // ambiguous, default to front
     }
 
     // ---- Spot / acne (kept for capture-time analysis but NOT shown live as labels) ----
@@ -549,7 +587,7 @@ export function FaceScanWizard() {
                         }`}>
                           {!live.facePresent ? "Looking for your face…" :
                            !live.centered ? "Center your face in the oval" :
-                           !live.poseOk ? (activeAngle === "left" ? "Slowly turn your head LEFT" : activeAngle === "right" ? "Slowly turn your head RIGHT" : "Look straight at the camera") :
+                           !live.poseOk ? (activeAngle === "left" ? "Slowly turn your head to your LEFT" : activeAngle === "right" ? "Slowly turn your head to your RIGHT" : "Look straight at the camera") :
                            live.brightness < 0.30 ? "Need more light" :
                            live.motion >= 0.18 ? "Hold still — slight shake detected" :
                            live.sharpness < 0.18 ? "Hold still — image is blurry" :
@@ -733,12 +771,12 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
         </div>
       )}
 
-      {/* Top focus + heatmap */}
-      <div className="grid md:grid-cols-3 gap-4">
+      {/* ── Top focus + heatmap ── */}
+      <div className="grid lg:grid-cols-5 gap-4">
         {result.heatmap && (
-          <Card className="md:col-span-2 overflow-hidden">
+          <Card className="lg:col-span-2 overflow-hidden border-border/60">
             <CardContent className="p-4">
-              <div className="text-sm font-semibold mb-2 flex items-center gap-2"><Activity className="w-4 h-4 text-blue-500" /> Concern heatmap (front view)</div>
+              <div className="text-sm font-semibold mb-3 flex items-center gap-2"><Activity className="w-4 h-4 text-blue-500" /> Concern heatmap</div>
               <div className="relative rounded-lg overflow-hidden bg-black/5">
                 <img src={result.heatmap} alt="heatmap" className="w-full" />
               </div>
@@ -752,105 +790,104 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
             </CardContent>
           </Card>
         )}
-        <Card className="bg-gradient-to-br from-rose-50 to-amber-50 dark:from-rose-950/30 dark:to-amber-950/30">
-          <CardContent className="p-5">
-            <div className="text-sm font-semibold mb-3 flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-rose-500" /> Top focus areas</div>
-            <ol className="space-y-3">
-              {topConcerns.map(([k, v], i) => {
-                const meta = CONCERN_META[k] || { icon: Activity, label: k, color: "#888" }
-                const Icon = meta.icon
-                return (
-                  <li key={k} className="flex items-center gap-3 bg-background/60 backdrop-blur rounded-lg p-2.5 border">
-                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0" style={{ background: meta.color }}><Icon className="w-5 h-5" /></div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-semibold flex items-center justify-between gap-2">
-                        <span className="truncate">{i + 1}. {meta.label}</span>
-                        <span className="text-xs font-bold tabular-nums" style={{ color: meta.color }}>{Math.round(v)}</span>
-                      </div>
-                      <div className="h-1.5 mt-1 rounded-full bg-muted overflow-hidden">
-                        <div className="h-full transition-all" style={{ width: `${v}%`, background: meta.color }} />
-                      </div>
-                    </div>
-                  </li>
-                )
-              })}
-            </ol>
-            {positives.length > 0 && (
-              <div className="mt-4 pt-4 border-t border-emerald-200 dark:border-emerald-900">
-                <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1.5">✓ Strengths</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {positives.map(([k, v]) => (
-                    <Badge key={k} variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 capitalize">
-                      {(CONCERN_META[k]?.label || k)} · {Math.round(v)}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {result.regions && Object.keys(result.regions).length > 0 && (
-        <Card>
-          <CardContent className="p-5">
-            <div className="text-sm font-medium mb-4 flex items-center gap-2"><MapPin className="w-4 h-4" /> Regional breakdown</div>
-            <div className="grid sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-              {Object.entries(result.regions).map(([rk, rv]) => {
-                const max = Math.max(rv.oiliness, rv.redness, rv.spots)
-                return (
-                  <div key={rk} className="rounded-lg border p-3">
-                    <div className="font-semibold text-sm mb-2">{REGION_LABELS[rk] || rk}</div>
-                    <div className="space-y-1.5 text-xs">
-                      <RegionBar label="Oil" value={rv.oiliness} color="bg-yellow-500" />
-                      <RegionBar label="Redness" value={rv.redness} color="bg-orange-500" />
-                      <RegionBar label="Spots" value={rv.spots} color="bg-purple-500" />
-                    </div>
-                    {max < 25 && <Badge variant="outline" className="mt-2 text-[10px]">Healthy</Badge>}
-                    {max >= 50 && <Badge className="mt-2 bg-orange-500 text-white text-[10px]">Needs care</Badge>}
-                  </div>
-                )
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <Card>
-        <CardContent className="p-6">
-          <div className="text-sm font-semibold mb-4 flex items-center gap-2"><Activity className="w-4 h-4 text-blue-500" /> All concerns <span className="text-xs font-normal text-muted-foreground">(averaged across angles)</span></div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {concernEntries.map(([k, v]) => {
+        <div className={`${result.heatmap ? "lg:col-span-3" : "lg:col-span-5"} space-y-3`}>
+          <div className="flex items-center gap-2">
+            <Target className="w-5 h-5 text-rose-500" />
+            <h3 className="text-lg font-bold">Top focus areas</h3>
+            <Badge variant="outline" className="text-[10px] ml-auto">Personalized for you</Badge>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {topConcerns.map(([k, v], i) => {
               const meta = CONCERN_META[k] || { icon: Activity, label: k, color: "#888" }
+              const info = CONCERN_INFO[k] || { what: "", quickAction: "" }
               const Icon = meta.icon
+              const sev = v >= 65 ? "High" : v >= 40 ? "Medium" : "Low"
+              const sevColor = v >= 65 ? "bg-rose-500" : v >= 40 ? "bg-amber-500" : "bg-emerald-500"
               return (
-                <div key={k} className="rounded-lg border p-3 hover:shadow-md transition-shadow">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-2 text-sm font-medium"><Icon className="w-4 h-4" style={{ color: meta.color }} /> {meta.label}</div>
-                    <span className="text-sm font-bold tabular-nums" style={{ color: meta.color }}>{Math.round(v)}</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div className="h-full transition-all rounded-full" style={{ width: `${v}%`, background: meta.positive ? (v >= 60 ? "#10b981" : "#94a3b8") : meta.color }} />
+                <div key={k} className="group relative rounded-2xl border bg-gradient-to-br from-background to-muted/40 p-4 hover:shadow-xl hover:-translate-y-0.5 transition-all overflow-hidden">
+                  <div className="absolute -right-6 -top-6 w-24 h-24 rounded-full opacity-10 group-hover:opacity-20 transition" style={{ background: meta.color }} />
+                  <div className="relative">
+                    <div className="flex items-start justify-between mb-3">
+                      <div className="w-11 h-11 rounded-xl flex items-center justify-center text-white shadow-md" style={{ background: meta.color }}>
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <Badge className={`${sevColor} text-white text-[10px] border-0`}>{sev}</Badge>
+                    </div>
+                    <div className="flex items-baseline gap-1 mb-1">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">#{i + 1}</span>
+                      <span className="font-semibold text-sm">{meta.label}</span>
+                    </div>
+                    <div className="flex items-baseline gap-1.5 mb-2">
+                      <span className="text-2xl font-bold tabular-nums" style={{ color: meta.color }}>{Math.round(v)}</span>
+                      <span className="text-xs text-muted-foreground">/100</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-muted overflow-hidden mb-3">
+                      <div className="h-full transition-all" style={{ width: `${v}%`, background: meta.color }} />
+                    </div>
+                    {info.what && <p className="text-[11px] text-muted-foreground leading-snug mb-2">{info.what}</p>}
+                    {info.quickAction && (
+                      <div className="flex items-start gap-1.5 text-[11px] bg-background/60 rounded-md p-2 border border-border/40">
+                        <Zap className="w-3 h-3 mt-0.5 flex-shrink-0" style={{ color: meta.color }} />
+                        <span className="text-foreground/90">{info.quickAction}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )
             })}
           </div>
-        </CardContent>
-      </Card>
+          {positives.length > 0 && (
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/20 px-4 py-3 flex items-center gap-3 flex-wrap">
+              <Award className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">Strengths:</span>
+              {positives.map(([k, v]) => (
+                <Badge key={k} variant="outline" className="bg-background text-emerald-700 dark:text-emerald-300 border-emerald-300 capitalize text-[10px]">
+                  {(CONCERN_META[k]?.label || k)} · {Math.round(v)}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
-      {result.ingredientPriority && result.ingredientPriority.length > 0 && (
-        <Card className="bg-gradient-to-br from-emerald-50/50 to-blue-50/50 dark:from-emerald-950/20 dark:to-blue-950/20">
+      {/* ── Regional breakdown: face diagram with region scores ── */}
+      {result.regions && Object.keys(result.regions).length > 0 && (
+        <Card>
           <CardContent className="p-6">
-            <div className="text-sm font-medium mb-1 flex items-center gap-2"><Pill className="w-4 h-4" /> Ingredient priority</div>
-            <div className="text-xs text-muted-foreground mb-4">Look for these in your products, ranked for your concerns.</div>
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+              <div className="text-sm font-semibold flex items-center gap-2"><MapPin className="w-4 h-4 text-blue-500" /> Regional breakdown</div>
+              <div className="text-[11px] text-muted-foreground">Tap a region to focus</div>
+            </div>
+            <FaceDiagram regions={result.regions} />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ── All concerns: filterable + sortable grid ── */}
+      <AllConcernsGrid concerns={concernEntries} />
+
+      {/* ── Ingredient priority: rich cards ── */}
+      {result.ingredientPriority && result.ingredientPriority.length > 0 && (
+        <Card className="bg-gradient-to-br from-emerald-50/40 via-background to-blue-50/40 dark:from-emerald-950/15 dark:via-background dark:to-blue-950/15 border-border/60">
+          <CardContent className="p-6">
+            <div className="flex items-start justify-between mb-4 flex-wrap gap-2">
+              <div>
+                <div className="text-sm font-semibold flex items-center gap-2"><Pill className="w-4 h-4 text-emerald-600" /> Ingredient priority</div>
+                <div className="text-xs text-muted-foreground mt-1">Look for these on labels — ranked for your scan results.</div>
+              </div>
+              <Badge variant="outline" className="text-[10px]">{result.ingredientPriority.length} matches</Badge>
+            </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {result.ingredientPriority.map((ip, i) => (
-                <div key={i} className="rounded-lg border p-3 bg-background">
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="font-semibold text-sm">{ip.ingredient}</div>
-                    <Badge variant="outline" className="text-[10px]">#{i + 1}</Badge>
+                <div key={i} className="group rounded-xl border bg-background p-4 hover:shadow-lg hover:border-emerald-300 dark:hover:border-emerald-700 transition-all">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xs font-bold">{i + 1}</div>
+                      <div className="font-semibold text-sm">{ip.ingredient}</div>
+                    </div>
+                    {i === 0 && <Badge className="bg-emerald-500 text-white border-0 text-[10px]"><Award className="w-2.5 h-2.5 mr-0.5" />Top</Badge>}
                   </div>
+                  <div className="text-[11px] text-muted-foreground mb-2">Helps with:</div>
                   <div className="flex flex-wrap gap-1">
                     {ip.helps.map((h, j) => (<Badge key={j} variant="secondary" className="text-[10px] capitalize">{h}</Badge>))}
                   </div>
@@ -861,48 +898,50 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
         </Card>
       )}
 
+      {/* ── Top recommendations: priority numbered cards ── */}
       {result.recommendations && result.recommendations.length > 0 && (
         <Card>
           <CardContent className="p-6">
-            <div className="text-sm font-medium mb-4">Top recommendations</div>
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+              <div className="text-sm font-semibold flex items-center gap-2"><Sparkles className="w-4 h-4 text-amber-500" /> Top recommendations</div>
+              <a href="#products" className="text-xs text-primary hover:underline flex items-center gap-1">Browse matched products <ChevronRight className="w-3 h-3" /></a>
+            </div>
             <div className="grid md:grid-cols-2 gap-4">
-              {result.recommendations.slice(0, 4).map((r, i) => (
-                <div key={i} className="rounded-lg border p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="font-semibold capitalize">{r.concern}</div>
-                    <Badge variant="secondary">{r.level}</Badge>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-3">{r.tip}</p>
-                  {r.ingredients && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {r.ingredients.map((ing, j) => (<Badge key={j} variant="outline" className="text-xs">{ing}</Badge>))}
+              {result.recommendations.slice(0, 4).map((r, i) => {
+                const meta = CONCERN_META[r.concern] || { icon: Activity, label: r.concern, color: "#888" }
+                const Icon = meta.icon
+                const lvlColor = r.level === "high" ? "bg-rose-500" : r.level === "medium" ? "bg-amber-500" : "bg-blue-500"
+                return (
+                  <div key={i} className="group relative rounded-xl border p-4 hover:shadow-lg hover:border-primary/30 transition-all bg-card">
+                    <div className="absolute top-4 right-4 w-7 h-7 rounded-full bg-muted flex items-center justify-center text-xs font-bold text-muted-foreground">{i + 1}</div>
+                    <div className="flex items-start gap-3 mb-3">
+                      <div className="w-10 h-10 rounded-lg flex items-center justify-center text-white flex-shrink-0" style={{ background: meta.color }}>
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div className="flex-1 min-w-0 pr-8">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-semibold capitalize">{meta.label}</span>
+                          <Badge className={`${lvlColor} text-white text-[10px] border-0 capitalize`}>{r.level} priority</Badge>
+                        </div>
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))}
+                    <p className="text-sm text-muted-foreground leading-relaxed mb-3">{r.tip}</p>
+                    {r.ingredients && r.ingredients.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-3 border-t border-border/50">
+                        <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold mr-1 self-center">Use:</span>
+                        {r.ingredients.map((ing, j) => (<Badge key={j} variant="outline" className="text-[10px]">{ing}</Badge>))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </CardContent>
         </Card>
       )}
 
-      {result.routine && (
-        <div className="grid md:grid-cols-3 gap-4">
-          {Object.entries(result.routine).map(([when, steps]) => (
-            <Card key={when}>
-              <CardContent className="p-5">
-                <div className="font-semibold capitalize mb-3 flex items-center gap-2">
-                  {when === "morning" ? <Sun className="w-4 h-4 text-amber-500" /> :
-                   when === "evening" ? <Layers className="w-4 h-4 text-indigo-500" /> :
-                   <Sparkles className="w-4 h-4 text-purple-500" />} {when}
-                </div>
-                <ol className="space-y-2 text-sm">
-                  {steps.map((s, i) => (<li key={i} className="flex gap-2"><span className="text-muted-foreground flex-shrink-0">{i + 1}.</span> {s}</li>))}
-                </ol>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+      {/* ── Your skincare day: interactive routine timeline ── */}
+      {result.routine && <RoutineTimeline routine={result.routine} />}
 
       <div className="grid md:grid-cols-2 gap-4">
         {result.diet && (
@@ -932,6 +971,252 @@ function RegionBar({ label, value, color }: { label: string; value: number; colo
       <div className="flex justify-between text-[10px] text-muted-foreground mb-0.5"><span>{label}</span><span>{Math.round(value)}</span></div>
       <div className="h-1.5 bg-muted rounded-full overflow-hidden"><div className={`h-full ${color}`} style={{ width: `${Math.min(100, value)}%` }} /></div>
     </div>
+  )
+}
+
+// ── Face diagram for Regional breakdown ───────────────────────────────────
+function FaceDiagram({ regions }: { regions: Record<string, { oiliness: number; redness: number; spots: number }> }) {
+  const [active, setActive] = useState<string | null>(null)
+  const entries = Object.entries(regions)
+  const cur = active && regions[active] ? { key: active, ...regions[active] } : null
+  // Region positions on the SVG (cx, cy, rx, ry as percent of viewBox 200x240)
+  const HOTSPOTS: Record<string, { cx: number; cy: number; rx: number; ry: number }> = {
+    forehead: { cx: 100, cy: 60, rx: 55, ry: 28 },
+    nose: { cx: 100, cy: 130, rx: 18, ry: 35 },
+    left_cheek: { cx: 60, cy: 140, rx: 25, ry: 28 },
+    right_cheek: { cx: 140, cy: 140, rx: 25, ry: 28 },
+    chin: { cx: 100, cy: 195, rx: 30, ry: 22 },
+  }
+  const heatColor = (v: number) => v >= 60 ? "#ef4444" : v >= 40 ? "#f97316" : v >= 25 ? "#facc15" : "#10b981"
+  const score = (r: { oiliness: number; redness: number; spots: number }) => Math.max(r.oiliness, r.redness, r.spots)
+  return (
+    <div className="grid md:grid-cols-2 gap-6 items-center">
+      <div className="relative max-w-xs mx-auto w-full">
+        <svg viewBox="0 0 200 240" className="w-full h-auto">
+          {/* Face outline */}
+          <ellipse cx="100" cy="120" rx="75" ry="100" fill="hsl(var(--muted))" stroke="hsl(var(--border))" strokeWidth="1.5" />
+          {/* Hair shadow */}
+          <path d="M 30 70 Q 100 -10 170 70 L 170 95 Q 100 60 30 95 Z" fill="hsl(var(--muted-foreground)/0.15)" />
+          {entries.map(([k, v]) => {
+            const h = HOTSPOTS[k]
+            if (!h) return null
+            const s = score(v)
+            const isActive = active === k
+            return (
+              <g key={k} onClick={() => setActive(k === active ? null : k)} className="cursor-pointer">
+                <ellipse
+                  cx={h.cx} cy={h.cy} rx={h.rx} ry={h.ry}
+                  fill={heatColor(s)} fillOpacity={isActive ? 0.65 : 0.42}
+                  stroke={heatColor(s)} strokeOpacity={isActive ? 1 : 0.7} strokeWidth={isActive ? 2.5 : 1.5}
+                  className="transition-all hover:fill-opacity-60"
+                />
+                <text x={h.cx} y={h.cy + 4} textAnchor="middle" className="fill-white text-[10px] font-bold pointer-events-none" style={{ filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.5))" }}>
+                  {Math.round(s)}
+                </text>
+              </g>
+            )
+          })}
+          {/* Eyes */}
+          <ellipse cx="75" cy="105" rx="6" ry="3" fill="hsl(var(--foreground)/0.4)" />
+          <ellipse cx="125" cy="105" rx="6" ry="3" fill="hsl(var(--foreground)/0.4)" />
+        </svg>
+        <div className="text-[10px] text-center text-muted-foreground mt-2">Tap any zone for details</div>
+      </div>
+      <div>
+        {!cur && (
+          <div className="space-y-2">
+            <div className="text-xs text-muted-foreground mb-3">Region snapshot · highest score per zone</div>
+            {entries.map(([k, v]) => {
+              const s = score(v)
+              return (
+                <button key={k} onClick={() => setActive(k)} className="w-full flex items-center gap-3 rounded-lg border p-2.5 hover:bg-muted/50 transition text-left">
+                  <div className="w-2.5 h-2.5 rounded-full" style={{ background: heatColor(s) }} />
+                  <span className="text-sm font-medium flex-1">{REGION_LABELS[k] || k}</span>
+                  <span className="text-sm font-bold tabular-nums" style={{ color: heatColor(s) }}>{Math.round(s)}</span>
+                  <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {cur && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="font-semibold">{REGION_LABELS[cur.key] || cur.key}</div>
+              <button onClick={() => setActive(null)} className="text-[11px] text-muted-foreground hover:text-foreground">← Back</button>
+            </div>
+            <div className="space-y-2 rounded-lg border p-3 bg-muted/30">
+              <RegionBar label="Oiliness" value={cur.oiliness} color="bg-yellow-500" />
+              <RegionBar label="Redness" value={cur.redness} color="bg-orange-500" />
+              <RegionBar label="Spots" value={cur.spots} color="bg-purple-500" />
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {score(cur) >= 60 ? "This zone needs the most attention — start your routine here." :
+               score(cur) >= 40 ? "Moderate signs — consistent care will help." :
+               "This zone looks healthy. Keep it up."}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ── All concerns grid: filterable + sortable ──────────────────────────────
+function AllConcernsGrid({ concerns }: { concerns: [string, number][] }) {
+  const [sortMode, setSortMode] = useState<"severity" | "alpha">("severity")
+  const [filter, setFilter] = useState<"all" | "high" | "medium" | "low">("all")
+  const filtered = concerns.filter(([k, v]) => {
+    if (filter === "all") return true
+    const meta = CONCERN_META[k]
+    const eff = meta?.positive ? 100 - v : v
+    if (filter === "high") return eff >= 60
+    if (filter === "medium") return eff >= 35 && eff < 60
+    return eff < 35
+  })
+  const sorted = [...filtered].sort((a, b) => sortMode === "alpha"
+    ? (CONCERN_META[a[0]]?.label || a[0]).localeCompare(CONCERN_META[b[0]]?.label || b[0])
+    : b[1] - a[1])
+  return (
+    <Card>
+      <CardContent className="p-6">
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+          <div className="text-sm font-semibold flex items-center gap-2"><Activity className="w-4 h-4 text-blue-500" /> All concerns <span className="text-xs font-normal text-muted-foreground">({sorted.length} of {concerns.length})</span></div>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 rounded-md border p-0.5 bg-muted/40">
+              {(["all","high","medium","low"] as const).map(f => (
+                <button key={f} onClick={() => setFilter(f)} className={`text-[11px] px-2.5 py-1 rounded capitalize transition ${filter === f ? "bg-background shadow-sm font-semibold" : "text-muted-foreground hover:text-foreground"}`}>{f}</button>
+              ))}
+            </div>
+            <button onClick={() => setSortMode(s => s === "severity" ? "alpha" : "severity")} className="text-[11px] flex items-center gap-1 px-2.5 py-1 rounded border bg-background hover:bg-muted">
+              <Filter className="w-3 h-3" /> {sortMode === "severity" ? "By severity" : "A → Z"}
+            </button>
+          </div>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {sorted.map(([k, v]) => {
+            const meta = CONCERN_META[k] || { icon: Activity, label: k, color: "#888" }
+            const Icon = meta.icon
+            const eff = meta.positive ? 100 - v : v
+            const sevLabel = eff >= 60 ? "High" : eff >= 35 ? "Medium" : "Low"
+            const sevColor = eff >= 60 ? "text-rose-600" : eff >= 35 ? "text-amber-600" : "text-emerald-600"
+            const info = CONCERN_INFO[k]
+            return (
+              <div key={k} className="group rounded-lg border p-3 hover:shadow-md hover:border-primary/30 transition-all">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2 text-sm font-medium"><Icon className="w-4 h-4" style={{ color: meta.color }} /> {meta.label}</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className={`text-[10px] font-semibold ${sevColor}`}>{sevLabel}</span>
+                    <span className="text-sm font-bold tabular-nums" style={{ color: meta.color }}>{Math.round(v)}</span>
+                  </div>
+                </div>
+                <div className="h-2 rounded-full bg-muted overflow-hidden mb-2">
+                  <div className="h-full transition-all rounded-full" style={{ width: `${v}%`, background: meta.positive ? (v >= 60 ? "#10b981" : "#94a3b8") : meta.color }} />
+                </div>
+                {info?.what && <div className="text-[10px] text-muted-foreground leading-snug opacity-0 group-hover:opacity-100 transition-opacity max-h-0 group-hover:max-h-20 overflow-hidden">{info.what}</div>}
+              </div>
+            )
+          })}
+        </div>
+        {sorted.length === 0 && <div className="text-center text-sm text-muted-foreground py-6">No concerns in this severity bucket — great news!</div>}
+      </CardContent>
+    </Card>
+  )
+}
+
+// ── Your skincare day: routine timeline with check-ins ───────────────────
+function RoutineTimeline({ routine }: { routine: Record<string, string[]> }) {
+  const todayKey = new Date().toISOString().slice(0, 10)
+  const [checked, setChecked] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    try {
+      const raw = localStorage.getItem("skinpro:routine")
+      const all = raw ? JSON.parse(raw) : {}
+      setChecked(all[todayKey] || {})
+    } catch {}
+  }, [todayKey])
+  const toggle = (key: string) => {
+    setChecked(prev => {
+      const next = { ...prev, [key]: !prev[key] }
+      try {
+        const raw = localStorage.getItem("skinpro:routine")
+        const all = raw ? JSON.parse(raw) : {}
+        all[todayKey] = next
+        localStorage.setItem("skinpro:routine", JSON.stringify(all))
+        window.dispatchEvent(new CustomEvent("skinpro:routine-updated"))
+      } catch {}
+      return next
+    })
+  }
+  const allKeys: string[] = []
+  Object.entries(routine).forEach(([when, steps]) => steps.forEach((_, i) => allKeys.push(`${when}-${i}`)))
+  const doneCount = allKeys.filter(k => checked[k]).length
+  const pct = allKeys.length ? Math.round((doneCount / allKeys.length) * 100) : 0
+  const slotMeta: Record<string, { icon: any; color: string; bg: string; time: string }> = {
+    morning: { icon: Sun, color: "text-amber-600", bg: "from-amber-50 to-orange-50 dark:from-amber-950/20 dark:to-orange-950/20", time: "AM · 6–9" },
+    evening: { icon: Moon, color: "text-indigo-600", bg: "from-indigo-50 to-purple-50 dark:from-indigo-950/20 dark:to-purple-950/20", time: "PM · 8–10" },
+    weekly: { icon: Sparkles, color: "text-purple-600", bg: "from-purple-50 to-pink-50 dark:from-purple-950/20 dark:to-pink-950/20", time: "1–2× / week" },
+  }
+  return (
+    <Card className="overflow-hidden">
+      <CardContent className="p-6">
+        <div className="flex items-center justify-between mb-1 flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 text-primary" />
+            <h3 className="text-sm font-semibold">Your skincare day</h3>
+            <Badge variant="outline" className="text-[10px]">Today {new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</Badge>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-muted-foreground">{doneCount}/{allKeys.length} steps done</span>
+            <a href="#calendar" className="text-primary hover:underline flex items-center gap-1">View streak <ChevronRight className="w-3 h-3" /></a>
+          </div>
+        </div>
+        <div className="h-2 rounded-full bg-muted overflow-hidden mb-5">
+          <div className="h-full bg-gradient-to-r from-primary to-primary/70 transition-all" style={{ width: `${pct}%` }} />
+        </div>
+        <div className="grid md:grid-cols-3 gap-4">
+          {Object.entries(routine).map(([when, steps]) => {
+            const m = slotMeta[when] || { icon: Sparkles, color: "text-foreground", bg: "from-muted to-muted", time: "" }
+            const Icon = m.icon
+            const slotDone = steps.filter((_, i) => checked[`${when}-${i}`]).length
+            return (
+              <div key={when} className={`rounded-xl border bg-gradient-to-br ${m.bg} p-4`}>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="flex items-center gap-2">
+                    <div className={`w-8 h-8 rounded-lg bg-background flex items-center justify-center ${m.color}`}><Icon className="w-4 h-4" /></div>
+                    <div>
+                      <div className="font-semibold capitalize text-sm">{when}</div>
+                      <div className="text-[10px] text-muted-foreground">{m.time}</div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-semibold text-muted-foreground">{slotDone}/{steps.length}</span>
+                </div>
+                <ol className="space-y-1.5">
+                  {steps.map((s, i) => {
+                    const key = `${when}-${i}`
+                    const done = !!checked[key]
+                    return (
+                      <li key={i}>
+                        <button onClick={() => toggle(key)} className={`w-full flex items-start gap-2 text-left text-xs rounded-md p-2 transition ${done ? "bg-background/80 line-through text-muted-foreground" : "hover:bg-background/60"}`}>
+                          <div className={`w-4 h-4 rounded border-2 flex-shrink-0 flex items-center justify-center mt-0.5 transition ${done ? "bg-emerald-500 border-emerald-500" : "border-muted-foreground/40"}`}>
+                            {done && <CheckCircle2 className="w-3 h-3 text-white" />}
+                          </div>
+                          <span className="flex-1 leading-snug"><span className="text-[10px] font-bold text-muted-foreground mr-1">{i + 1}.</span>{s}</span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ol>
+              </div>
+            )
+          })}
+        </div>
+        <div className="mt-4 text-[11px] text-muted-foreground flex items-center gap-1.5">
+          <Info className="w-3 h-3" /> Tap a step to mark it done. Progress syncs to your skincare calendar.
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
