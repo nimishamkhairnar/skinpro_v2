@@ -195,6 +195,28 @@ const SKIN_TYPE_CONFIDENCE_THRESHOLD = 0.45 // 45%
 // cannot reliably distinguish between the two, so we flag it as uncertain.
 const MIN_MARGIN = 0.15 // 15 percentage-points
 
+// Allow the route to run for up to 5 minutes (Vercel Pro). On the Hobby tier
+// this is capped at 60s, but local `npm run dev` has no limit.
+export const maxDuration = 300
+
+// ---------------------------------------------------------------------------
+// GET handler — warms up the ML backend (Railway free tier sleeps after 10 min)
+// ---------------------------------------------------------------------------
+export async function GET() {
+  try {
+    const resp = await fetch(`${ML_SERVER_URL}/health`, {
+      signal: AbortSignal.timeout(60000),
+    })
+    if (!resp.ok) {
+      return NextResponse.json({ status: "warming" }, { status: 202 })
+    }
+    const data = await resp.json()
+    return NextResponse.json({ status: "ready", backend: data })
+  } catch {
+    return NextResponse.json({ status: "warming" }, { status: 202 })
+  }
+}
+
 // ---------------------------------------------------------------------------
 // POST handler
 // ---------------------------------------------------------------------------
@@ -217,22 +239,45 @@ export async function POST(request: NextRequest) {
     const mlForm = new FormData()
     mlForm.append("image", image)
 
-    let mlResponse: Response
-    try {
-      const controller = new AbortController()
-      const timeout = setTimeout(() => controller.abort(), 30000)
-      mlResponse = await fetch(`${ML_SERVER_URL}/predict`, {
-        method: "POST",
-        body: mlForm,
-        signal: controller.signal,
-      })
-      clearTimeout(timeout)
-    } catch (err) {
-      console.error("ML server unreachable:", err)
+    // Railway free tier cold-starts the container after ~10 minutes of
+    // inactivity. First request after a sleep can take 90-150s while the
+    // HuggingFace ViT model loads from disk into memory. We retry once on
+    // failure to give the container a chance to warm up.
+    let mlResponse: Response | null = null
+    let lastErr: unknown = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), 180000) // 3 min
+        const resp = await fetch(`${ML_SERVER_URL}/predict`, {
+          method: "POST",
+          body: mlForm,
+          signal: controller.signal,
+        })
+        clearTimeout(timeout)
+        mlResponse = resp
+        break
+      } catch (err) {
+        lastErr = err
+        console.error(`ML server attempt ${attempt + 1} failed:`, err)
+        if (attempt === 0) {
+          // Try to warm up the container before retrying
+          try {
+            await fetch(`${ML_SERVER_URL}/health`, {
+              signal: AbortSignal.timeout(60000),
+            })
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+    if (!mlResponse) {
+      console.error("ML server unreachable after retries:", lastErr)
       return NextResponse.json(
         {
           error:
-            "AI prediction service is temporarily unavailable. Please try again in a moment.",
+            "AI prediction service is starting up (cold start can take ~2 minutes on the free tier). Please try again in 30 seconds.",
         },
         { status: 503 },
       )

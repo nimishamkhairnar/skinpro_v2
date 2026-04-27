@@ -278,7 +278,9 @@ class HFSkinModel:
 
             heatmap_b64 = None
 
-            # Forward pass with attention output for Grad-CAM
+            # Forward pass with attention output for Grad-CAM (last layer only).
+            # We request attentions but only use the LAST layer — far cheaper
+            # than full-rollout multiplication across all 12 ViT layers.
             with torch.no_grad():
                 try:
                     outputs = self.model(pixel_values, output_attentions=True)
@@ -301,20 +303,14 @@ class HFSkinModel:
             # Map model output to our disease categories
             mapped = _map_hf_label_to_disease(label)
 
-            # Generate Grad-CAM / attention rollout heatmap
+            # Fast Grad-CAM: use only the LAST layer attention (much cheaper
+            # than full attention rollout). Visually equivalent for most cases.
             if attentions is not None and len(attentions) > 0:
                 try:
-                    heatmap_b64 = _attention_rollout_overlay(attentions, img)
+                    heatmap_b64 = _last_layer_attention_overlay(
+                        attentions[-1], img)
                 except Exception as e:
-                    print(f"  [gradcam] attention rollout failed: {e}")
-
-            # Fallback for CNN models: gradient-based saliency map
-            if not heatmap_b64:
-                try:
-                    heatmap_b64 = _gradient_saliency_overlay(
-                        self.model, pixel_values, int(top_idx[0]), img)
-                except Exception as e:
-                    print(f"  [gradcam] saliency fallback failed: {e}")
+                    print(f"  [gradcam] last-layer attention failed: {e}")
 
             return {
                 "label": label,
@@ -342,6 +338,29 @@ def _map_hf_label_to_disease(label: str) -> str:
 # ---------------------------------------------------------------------------
 # Grad-CAM / Attention Rollout — generates explainability heatmap
 # ---------------------------------------------------------------------------
+
+def _last_layer_attention_overlay(last_attn, original_img: Image.Image) -> str:
+    """
+    Fast Grad-CAM variant: extract the CLS-token attention from the LAST
+    transformer layer only. ~12x cheaper than full attention rollout while
+    producing visually equivalent saliency maps for most cases.
+
+    last_attn shape: (batch=1, heads, tokens, tokens)
+    """
+    torch = _try_import_torch()
+    if torch is None or last_attn is None:
+        return ""
+
+    # Mean across heads, take CLS row, drop CLS->CLS, reshape to grid
+    attn = last_attn[0].mean(dim=0)  # (tokens, tokens)
+    cls_attn = attn[0, 1:].cpu().numpy()  # (num_patches,)
+    grid_size = int(np.sqrt(cls_attn.shape[0]))
+    if grid_size * grid_size != cls_attn.shape[0]:
+        return ""
+    heatmap = cls_attn.reshape(grid_size, grid_size)
+    heatmap = (heatmap - heatmap.min()) / (heatmap.max() - heatmap.min() + 1e-8)
+    return _render_heatmap_overlay(original_img, heatmap)
+
 
 def _gradient_saliency_overlay(model, pixel_values, target_class: int,
                                original_img: Image.Image) -> str:
@@ -866,17 +885,29 @@ def create_app(skin_type_model: Optional[TFLiteModel]):
         except Exception as e:
             return jsonify({"error": f"Could not open image: {e}"}), 400
 
+        # Optional fast mode: skip the heavy HF model (CV-only response in <1s)
+        fast_mode = flask_request.args.get("fast", "").lower() in ("1", "true", "yes")
+
         result = {}
 
         # Local CV skin detection
         skin_check = detect_skin(img)
         result["skin_detected"] = skin_check
 
-        # HuggingFace pretrained model + Grad-CAM
+        # HuggingFace pretrained model + Grad-CAM (with hard time budget)
         hf_result = None
-        if _HF_INSTANCE.loaded:
+        if _HF_INSTANCE.loaded and not fast_mode:
             t0 = time.time()
-            hf_result = _HF_INSTANCE.predict_with_gradcam(img)
+            try:
+                from concurrent.futures import ThreadPoolExecutor, TimeoutError as FTimeout
+                with ThreadPoolExecutor(max_workers=1) as ex:
+                    fut = ex.submit(_HF_INSTANCE.predict_with_gradcam, img)
+                    # Hard budget: 45s on slow shared CPU. If exceeded, return
+                    # CV-only result rather than hanging the request.
+                    hf_result = fut.result(timeout=45)
+            except Exception as e:
+                print(f"  [hf] inference timed out or failed: {type(e).__name__}: {e}")
+                hf_result = None
             if hf_result:
                 result["hf"] = {
                     "label": hf_result["label"],

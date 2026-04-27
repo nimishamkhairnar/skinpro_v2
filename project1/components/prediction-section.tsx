@@ -48,6 +48,12 @@ export function PredictionSection() {
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
 
+  // Warm up the ML backend on mount so the Railway container is ready
+  // by the time the user uploads an image (avoids 2-minute cold-start wait).
+  useEffect(() => {
+    fetch("/api/predict", { method: "GET" }).catch(() => {})
+  }, [])
+
   // Callback ref: React calls this when the <video> DOM node mounts/unmounts.
   // This guarantees the element exists when we attach the camera stream.
   const videoCallbackRef = useCallback((node: HTMLVideoElement | null) => {
