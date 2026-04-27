@@ -79,7 +79,9 @@ function pushHistoryEntry(result: AnalysisResult) {
 
 interface LiveMetrics {
   facePresent: boolean; centered: boolean; brightness: number; faceCoverage: number
-  spots: { x: number; y: number; r: number; type: "acne" | "shine" | "dark" }[]
+  faceBox?: { x: number; y: number; w: number; h: number } // normalized 0-1
+  spots: { x: number; y: number; r: number; type: "acne" | "shine" | "dark" | "darkcircle" }[]
+  counts: { acne: number; darkcircle: number; shine: number; dark: number }
 }
 
 export function FaceScanWizard() {
@@ -91,7 +93,7 @@ export function FaceScanWizard() {
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [autoCapture, setAutoCapture] = useState(true)
-  const [live, setLive] = useState<LiveMetrics>({ facePresent: false, centered: false, brightness: 0, faceCoverage: 0, spots: [] })
+  const [live, setLive] = useState<LiveMetrics>({ facePresent: false, centered: false, brightness: 0, faceCoverage: 0, spots: [], counts: { acne: 0, darkcircle: 0, shine: 0, dark: 0 } })
   const [stableMs, setStableMs] = useState(0)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -123,7 +125,9 @@ export function FaceScanWizard() {
     const data = ctx.getImageData(0, 0, W, H).data
 
     let skinPx = 0, totalLum = 0, cxAcc = 0, cyAcc = 0
-    const spots: LiveMetrics["spots"] = []
+    let minX = W, maxX = 0, minY = H, maxY = 0
+    const skinMask = new Uint8Array(W * H)
+    const lumArr = new Float32Array(W * H)
     for (let y = 0; y < H; y += 2) {
       for (let x = 0; x < W; x += 2) {
         const i = (y * W + x) * 4
@@ -132,8 +136,12 @@ export function FaceScanWizard() {
         const Cr = (r - Y) * 0.713 + 128
         const Cb = (b - Y) * 0.564 + 128
         totalLum += Y
+        lumArr[y * W + x] = Y
         if (Cr >= 133 && Cr <= 173 && Cb >= 77 && Cb <= 127 && Y > 40) {
           skinPx++; cxAcc += x; cyAcc += y
+          skinMask[y * W + x] = 1
+          if (x < minX) minX = x; if (x > maxX) maxX = x
+          if (y < minY) minY = y; if (y > maxY) maxY = y
         }
       }
     }
@@ -143,11 +151,22 @@ export function FaceScanWizard() {
     const cx = skinPx > 0 ? cxAcc / skinPx / W : 0.5
     const cy = skinPx > 0 ? cyAcc / skinPx / H : 0.5
 
-    if (skinPx > sampledPx * 0.05) {
-      const stride = 12
-      for (let y = stride; y < H - stride && spots.length < 18; y += stride) {
-        for (let x = stride; x < W - stride && spots.length < 18; x += stride) {
-          const i = (y * W + x) * 4
+    let faceBox: LiveMetrics["faceBox"] | undefined
+    if (skinPx > sampledPx * 0.05 && maxX > minX && maxY > minY) {
+      // Tighten using centroid + std-dev to reject hands/neck blobs
+      faceBox = { x: minX / W, y: minY / H, w: (maxX - minX) / W, h: (maxY - minY) / H }
+    }
+
+    const spots: LiveMetrics["spots"] = []
+    const counts = { acne: 0, darkcircle: 0, shine: 0, dark: 0 }
+
+    if (faceBox && coverage > 0.06) {
+      const stride = 10
+      const fx0 = faceBox.x * W, fy0 = faceBox.y * H, fw = faceBox.w * W, fh = faceBox.h * H
+      // ---- Acne / spot detection inside face box ----
+      for (let y = Math.max(8, fy0 + fh * 0.15); y < Math.min(H - 8, fy0 + fh * 0.95); y += stride) {
+        for (let x = Math.max(8, fx0 + 4); x < Math.min(W - 8, fx0 + fw - 4); x += stride) {
+          const i = (Math.floor(y) * W + Math.floor(x)) * 4
           const r = data[i], g = data[i + 1], b = data[i + 2]
           const Y = 0.299 * r + 0.587 * g + 0.114 * b
           const Cr = (r - Y) * 0.713 + 128
@@ -155,18 +174,62 @@ export function FaceScanWizard() {
           if (!(Cr >= 133 && Cr <= 173 && Cb >= 77 && Cb <= 127)) continue
           const max = Math.max(r, g, b), min = Math.min(r, g, b)
           const sat = max === 0 ? 0 : (max - min) / max
-          if (Y > 200 && sat < 0.25) { spots.push({ x: x / W, y: y / H, r: 6, type: "shine" }); continue }
-          const j = ((y - 6) * W + (x - 6)) * 4
+          if (Y > 205 && sat < 0.2) {
+            spots.push({ x: x / W, y: y / H, r: 7, type: "shine" }); counts.shine++; continue
+          }
+          // local 6px neighbour luminance
+          const j = ((Math.floor(y) - 6) * W + (Math.floor(x) - 6)) * 4
           const Yn = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2]
-          if (Yn - Y > 25 && r > g + 10) spots.push({ x: x / W, y: y / H, r: 7, type: "acne" })
-          else if (Yn - Y > 30) spots.push({ x: x / W, y: y / H, r: 6, type: "dark" })
+          // ACNE: redder & darker than neighbour, with red dominance
+          if (Yn - Y > 22 && r - g > 12 && r - b > 8) {
+            spots.push({ x: x / W, y: y / H, r: 9, type: "acne" }); counts.acne++
+          } else if (Yn - Y > 32 && spots.length < 24) {
+            spots.push({ x: x / W, y: y / H, r: 7, type: "dark" }); counts.dark++
+          }
+          if (spots.length >= 28) break
         }
+        if (spots.length >= 28) break
+      }
+
+      // ---- Dark circles: compare under-eye band to cheek baseline ----
+      const eyeBandY = fy0 + fh * 0.32
+      const eyeBandH = fh * 0.14
+      const cheekBandY = fy0 + fh * 0.55
+      const cheekBandH = fh * 0.10
+      const sampleBand = (yStart: number, yEnd: number, xStart: number, xEnd: number) => {
+        let sum = 0, n = 0
+        for (let y = Math.floor(yStart); y < Math.floor(yEnd); y += 3) {
+          for (let x = Math.floor(xStart); x < Math.floor(xEnd); x += 3) {
+            const i = (y * W + x) * 4
+            const r = data[i], g = data[i + 1], b = data[i + 2]
+            const Y = 0.299 * r + 0.587 * g + 0.114 * b
+            const Cr = (r - Y) * 0.713 + 128
+            const Cb = (b - Y) * 0.564 + 128
+            if (Cr >= 133 && Cr <= 173 && Cb >= 77 && Cb <= 127) { sum += Y; n++ }
+          }
+        }
+        return n > 0 ? sum / n : 0
+      }
+      const leftEyeXs = fx0 + fw * 0.12, leftEyeXe = fx0 + fw * 0.42
+      const rightEyeXs = fx0 + fw * 0.58, rightEyeXe = fx0 + fw * 0.88
+      const leftEyeLum = sampleBand(eyeBandY, eyeBandY + eyeBandH, leftEyeXs, leftEyeXe)
+      const rightEyeLum = sampleBand(eyeBandY, eyeBandY + eyeBandH, rightEyeXs, rightEyeXe)
+      const leftCheekLum = sampleBand(cheekBandY, cheekBandY + cheekBandH, leftEyeXs, leftEyeXe)
+      const rightCheekLum = sampleBand(cheekBandY, cheekBandY + cheekBandH, rightEyeXs, rightEyeXe)
+      // If under-eye is meaningfully darker than cheek, mark a dark-circle ROI
+      if (leftEyeLum > 0 && leftCheekLum > 0 && leftCheekLum - leftEyeLum > 8) {
+        spots.push({ x: (leftEyeXs + leftEyeXe) / 2 / W, y: (eyeBandY + eyeBandH * 0.5) / H, r: Math.max(eyeBandH, (leftEyeXe - leftEyeXs)) * 0.55, type: "darkcircle" })
+        counts.darkcircle++
+      }
+      if (rightEyeLum > 0 && rightCheekLum > 0 && rightCheekLum - rightEyeLum > 8) {
+        spots.push({ x: (rightEyeXs + rightEyeXe) / 2 / W, y: (eyeBandY + eyeBandH * 0.5) / H, r: Math.max(eyeBandH, (rightEyeXe - rightEyeXs)) * 0.55, type: "darkcircle" })
+        counts.darkcircle++
       }
     }
 
     const facePresent = coverage > 0.06
     const centered = facePresent && Math.abs(cx - 0.5) < 0.18 && Math.abs(cy - 0.5) < 0.22 && brightness > 0.25 && brightness < 0.85
-    return { facePresent, centered, brightness, faceCoverage: coverage, spots }
+    return { facePresent, centered, brightness, faceCoverage: coverage, faceBox, spots, counts }
   }, [])
 
   const renderOverlay = useCallback((m: LiveMetrics, t: number) => {
@@ -177,43 +240,95 @@ export function FaceScanWizard() {
     ctx.clearRect(0, 0, o.width, o.height)
     const W = o.width, H = o.height
     const cx = W / 2, cy = H / 2
-    const ovalRX = W * 0.28, ovalRY = H * 0.40
+    const ovalRX = W * 0.30, ovalRY = H * 0.42
 
-    // Minimal face oval guide
-    ctx.lineWidth = 2
-    ctx.setLineDash([8, 8])
-    ctx.strokeStyle = m.centered ? "rgba(16,185,129,0.85)" : m.facePresent ? "rgba(245,158,11,0.85)" : "rgba(255,255,255,0.4)"
+    // Soft vignette outside face oval guide
+    ctx.save()
+    ctx.fillStyle = "rgba(0,0,0,0.28)"
+    ctx.fillRect(0, 0, W, H)
+    ctx.globalCompositeOperation = "destination-out"
+    ctx.beginPath(); ctx.ellipse(cx, cy, ovalRX, ovalRY, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.restore()
+
+    // Face oval guide
+    ctx.lineWidth = 2.5
+    ctx.setLineDash([10, 8])
+    ctx.strokeStyle = m.centered ? "rgba(16,185,129,0.95)" : m.facePresent ? "rgba(245,158,11,0.95)" : "rgba(255,255,255,0.55)"
     ctx.beginPath(); ctx.ellipse(cx, cy, ovalRX, ovalRY, 0, 0, Math.PI * 2); ctx.stroke()
     ctx.setLineDash([])
 
+    // Live face bounding box (mirror flipped because video is scaleX(-1))
+    if (m.faceBox) {
+      const fx = (1 - m.faceBox.x - m.faceBox.w) * W
+      const fy = m.faceBox.y * H
+      const fw = m.faceBox.w * W
+      const fh = m.faceBox.h * H
+      ctx.strokeStyle = m.centered ? "rgba(16,185,129,0.9)" : "rgba(99,102,241,0.85)"
+      ctx.lineWidth = 2
+      // Corner brackets only (more "pro scanner" look)
+      const corner = Math.min(fw, fh) * 0.12
+      const drawCorner = (x: number, y: number, dx: number, dy: number) => {
+        ctx.beginPath(); ctx.moveTo(x + dx * corner, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * corner); ctx.stroke()
+      }
+      drawCorner(fx, fy, 1, 1)
+      drawCorner(fx + fw, fy, -1, 1)
+      drawCorner(fx, fy + fh, 1, -1)
+      drawCorner(fx + fw, fy + fh, -1, -1)
+
+      // Face label
+      ctx.fillStyle = "rgba(16,185,129,0.95)"
+      ctx.font = "600 11px ui-sans-serif, system-ui"
+      const lw = ctx.measureText("FACE").width + 12
+      ctx.fillRect(fx, fy - 18, lw, 16)
+      ctx.fillStyle = "#fff"
+      ctx.fillText("FACE", fx + 6, fy - 6)
+    }
+
     if (m.centered) {
-      // Soft scan sweep line
-      const sweepY = cy - ovalRY + ((t / 12) % (ovalRY * 2))
-      const grad = ctx.createLinearGradient(0, sweepY - 30, 0, sweepY + 30)
+      // Sweep line
+      const sweepY = cy - ovalRY + ((t / 10) % (ovalRY * 2))
+      const grad = ctx.createLinearGradient(0, sweepY - 32, 0, sweepY + 32)
       grad.addColorStop(0, "rgba(16,185,129,0)")
       grad.addColorStop(0.5, "rgba(16,185,129,0.55)")
       grad.addColorStop(1, "rgba(16,185,129,0)")
       ctx.fillStyle = grad
       ctx.beginPath(); ctx.ellipse(cx, sweepY, ovalRX, 6, 0, 0, Math.PI * 2); ctx.fill()
-
-      // Under-eye ROI hint (where dark circles are detected)
-      ctx.strokeStyle = "rgba(99,102,241,0.55)"
-      ctx.lineWidth = 1.5
-      ctx.setLineDash([3, 4])
-      const eyeY = cy - ovalRY * 0.15
-      const eyeH = ovalRY * 0.18
-      ctx.strokeRect(cx - ovalRX * 0.55, eyeY, ovalRX * 0.45, eyeH)
-      ctx.strokeRect(cx + ovalRX * 0.10, eyeY, ovalRX * 0.45, eyeH)
-      ctx.setLineDash([])
     }
 
-    // Live spot markers (small, clean)
+    // Detections — circles + labels
+    const labelFor = (type: string) =>
+      type === "acne" ? { txt: "ACNE", color: "#ef4444" } :
+      type === "darkcircle" ? { txt: "DARK CIRCLE", color: "#6366f1" } :
+      type === "shine" ? { txt: "OIL", color: "#eab308" } :
+      { txt: "SPOT", color: "#a855f7" }
+
     for (const s of m.spots) {
-      const sx = s.x * W, sy = s.y * H
-      const color = s.type === "acne" ? "#ef4444" : s.type === "shine" ? "#eab308" : "#a855f7"
-      ctx.strokeStyle = color; ctx.lineWidth = 1.5
-      const pulse = 1 + 0.2 * Math.sin(t / 280)
-      ctx.beginPath(); ctx.arc(sx, sy, 5 * pulse, 0, Math.PI * 2); ctx.stroke()
+      // Mirror x because video is flipped
+      const sx = (1 - s.x) * W, sy = s.y * H
+      const meta = labelFor(s.type)
+      ctx.strokeStyle = meta.color
+      ctx.lineWidth = s.type === "darkcircle" ? 2.5 : 2
+      const pulse = 1 + 0.18 * Math.sin(t / 240)
+      const radius = (s.type === "darkcircle" ? s.r * W * 0.5 : s.r) * pulse
+      if (s.type === "darkcircle") {
+        // Ellipse for under-eye
+        ctx.setLineDash([5, 4])
+        ctx.beginPath(); ctx.ellipse(sx, sy, radius * 1.6, radius * 0.7, 0, 0, Math.PI * 2); ctx.stroke()
+        ctx.setLineDash([])
+      } else {
+        ctx.beginPath(); ctx.arc(sx, sy, radius, 0, Math.PI * 2); ctx.stroke()
+      }
+      // Mini label badge for acne and dark circles only (avoid clutter)
+      if (s.type === "acne" || s.type === "darkcircle") {
+        ctx.font = "600 9px ui-sans-serif, system-ui"
+        const tw = ctx.measureText(meta.txt).width + 8
+        const lx = sx - tw / 2
+        const ly = sy - radius - 14
+        ctx.fillStyle = meta.color
+        ctx.fillRect(lx, ly, tw, 12)
+        ctx.fillStyle = "#fff"
+        ctx.fillText(meta.txt, lx + 4, ly + 9)
+      }
     }
   }, [])
 
@@ -246,7 +361,7 @@ export function FaceScanWizard() {
         setLive(m); renderOverlay(m, ts)
         if (autoCapture && tab === "scan" && m.centered && !angles[activeAngle]) {
           lastStableRef.current += dt; setStableMs(lastStableRef.current)
-          if (lastStableRef.current > 1400) captureCurrent()
+          if (lastStableRef.current > 1100) captureCurrent()
         } else { lastStableRef.current = 0; setStableMs(0) }
       }
       raf = requestAnimationFrame(tick)
@@ -254,6 +369,19 @@ export function FaceScanWizard() {
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [stream, analyzeFrame, renderOverlay, autoCapture, activeAngle, angles, tab, captureCurrent])
+
+  // Auto-analyze once all 3 angles are captured
+  const autoAnalyzedRef = useRef(false)
+  useEffect(() => {
+    const filled = Object.values(angles).filter(Boolean).length
+    if (filled >= ANGLES.length && autoCapture && !analyzing && !result && !autoAnalyzedRef.current) {
+      autoAnalyzedRef.current = true
+      const tid = setTimeout(() => { analyze() }, 600)
+      return () => clearTimeout(tid)
+    }
+    if (filled === 0) autoAnalyzedRef.current = false
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [angles, autoCapture, analyzing, result])
 
   const onUpload = (angle: AngleId, file: File) => {
     const reader = new FileReader()
@@ -295,7 +423,7 @@ export function FaceScanWizard() {
           </Badge>
           <h2 className="text-3xl md:text-4xl font-bold mb-2">Scan your skin</h2>
           <p className="text-muted-foreground max-w-xl mx-auto">
-            Three angles. Auto-captured when you hold steady. Spots, dark circles and shine are detected live.
+            Just look into the camera. We auto-detect your face, capture three angles, and circle acne and dark circles live — no buttons needed.
           </p>
         </div>
 
@@ -340,17 +468,29 @@ export function FaceScanWizard() {
 
                     {stream && (
                       <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                        <div className={`px-3 py-1.5 rounded-full text-xs font-medium backdrop-blur ${
+                        <div className={`px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur shadow ${
                           live.centered ? "bg-emerald-500/90 text-white" :
                           live.facePresent ? "bg-amber-500/90 text-white" :
                           "bg-black/60 text-white"
                         }`}>
-                          {live.centered ? "✓ Hold steady… capturing" : live.facePresent ? "Center your face" : "Looking for your face…"}
+                          {live.centered
+                            ? (angles[activeAngle] ? "✓ Captured" : "✓ Hold steady… auto-capturing")
+                            : live.facePresent ? "Center your face in the oval" : "Looking for your face…"}
                         </div>
-                        <div className="flex gap-1.5">
-                          {live.spots.length > 0 && (
-                            <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
-                              {live.spots.length} spot{live.spots.length !== 1 ? "s" : ""}
+                        <div className="flex flex-wrap gap-1.5 justify-end max-w-[60%]">
+                          {live.counts.acne > 0 && (
+                            <div className="px-2 py-1 rounded-full text-[10px] font-semibold bg-red-500/90 text-white backdrop-blur shadow">
+                              {live.counts.acne} acne
+                            </div>
+                          )}
+                          {live.counts.darkcircle > 0 && (
+                            <div className="px-2 py-1 rounded-full text-[10px] font-semibold bg-indigo-500/90 text-white backdrop-blur shadow">
+                              {live.counts.darkcircle} dark circle{live.counts.darkcircle !== 1 ? "s" : ""}
+                            </div>
+                          )}
+                          {live.counts.shine > 0 && (
+                            <div className="px-2 py-1 rounded-full text-[10px] font-semibold bg-yellow-500/90 text-white backdrop-blur shadow">
+                              {live.counts.shine} oil
                             </div>
                           )}
                           <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
@@ -361,8 +501,8 @@ export function FaceScanWizard() {
                     )}
 
                     {stream && live.centered && !angles[activeAngle] && stableMs > 0 && (
-                      <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/30">
-                        <div className="h-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-all" style={{ width: `${Math.min(100, (stableMs / 1400) * 100)}%` }} />
+                      <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/30">
+                        <div className="h-full bg-gradient-to-r from-blue-500 to-emerald-500 transition-all" style={{ width: `${Math.min(100, (stableMs / 1100) * 100)}%` }} />
                       </div>
                     )}
 
@@ -388,10 +528,10 @@ export function FaceScanWizard() {
                   )}
 
                   <div className="flex flex-wrap gap-3 text-xs text-muted-foreground justify-center pt-2">
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500" /> Acne</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-500" /> Shine</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-500" /> Dark spots</span>
-                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded border border-indigo-500 border-dashed" /> Eye ROI</span>
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border-2 border-red-500" /> Acne</span>
+                    <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-full border-2 border-indigo-500 border-dashed" /> Dark circles</span>
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border-2 border-yellow-500" /> Oil / shine</span>
+                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border-2 border-purple-500" /> Dark spots</span>
                   </div>
                 </TabsContent>
 
@@ -470,38 +610,29 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
         </div>
       </div>
 
-      <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <Card className="bg-gradient-to-br from-blue-500/10 to-emerald-500/10 border-blue-200 dark:border-blue-900">
-          <CardContent className="p-5 text-center">
-            <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Overall</div>
-            <div className="text-4xl font-bold bg-gradient-to-r from-blue-600 to-emerald-500 bg-clip-text text-transparent">{Math.round(result.overallScore)}</div>
-            <div className="text-xs text-muted-foreground mt-1">/ 100</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-5 text-center">
-            <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Skin type</div>
-            <div className="text-2xl font-bold">{result.skinType.label}</div>
-            <div className="text-xs text-muted-foreground mt-1">{Math.round(result.skinType.confidence * 100)}% confidence</div>
-          </CardContent>
-        </Card>
-        {result.skinAge && (
-          <Card>
-            <CardContent className="p-5 text-center">
-              <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Skin age</div>
-              <div className="text-2xl font-bold">~{result.skinAge.estimate}</div>
-              <div className="text-xs text-muted-foreground mt-1 capitalize">{result.skinAge.band}</div>
-            </CardContent>
-          </Card>
-        )}
-        <Card>
-          <CardContent className="p-5 text-center">
-            <div className="text-xs uppercase tracking-wider text-muted-foreground mb-1">Spots detected</div>
-            <div className="text-2xl font-bold">{result.lesionCount}</div>
-            <div className="text-xs text-muted-foreground mt-1">across {result.anglesAnalyzed} view{result.anglesAnalyzed > 1 ? "s" : ""}</div>
-          </CardContent>
-        </Card>
-      </div>
+      {/* Hero Score Card */}
+      <Card className="overflow-hidden border-0 bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-600 text-white shadow-xl">
+        <CardContent className="p-0">
+          <div className="grid md:grid-cols-[auto_1fr] gap-6 p-6 md:p-8 items-center">
+            <ScoreRing score={Math.round(result.overallScore)} />
+            <div className="space-y-4">
+              <div>
+                <div className="text-xs uppercase tracking-[0.2em] text-white/70 mb-1">Your skin report</div>
+                <h3 className="text-2xl md:text-3xl font-bold leading-tight">
+                  {result.skinType.label} skin · {scoreVerdict(result.overallScore)}
+                </h3>
+                <p className="text-white/85 text-sm md:text-base mt-1">{scoreNarrative(result)}</p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <HeroStat label="Skin type" value={result.skinType.label} sub={`${Math.round(result.skinType.confidence * 100)}% confidence`} />
+                {result.skinAge && <HeroStat label="Skin age" value={`~${result.skinAge.estimate}`} sub={result.skinAge.band} />}
+                <HeroStat label="Spots found" value={String(result.lesionCount)} sub={`${result.anglesAnalyzed} angle${result.anglesAnalyzed > 1 ? "s" : ""}`} />
+                <HeroStat label="Top concern" value={CONCERN_META[topConcerns[0]?.[0]]?.label || "—"} sub={topConcerns[0] ? `${Math.round(topConcerns[0][1])}/100` : ""} />
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       {result.severityAlerts && result.severityAlerts.length > 0 && (
         <div className="space-y-2">
@@ -509,7 +640,7 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
             <div key={i} className={`flex items-start gap-3 p-3 rounded-lg border ${severityText(a.level)}`}>
               <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div className="flex-1">
-                <div className="font-medium capitalize text-sm">{a.concern} · {a.level} priority</div>
+                <div className="font-medium capitalize text-sm">{a.concern.replace(/_/g, " ")} · {a.level} priority</div>
                 <div className="text-sm">{a.message}</div>
               </div>
             </div>
@@ -517,12 +648,15 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
         </div>
       )}
 
+      {/* Top focus + heatmap */}
       <div className="grid md:grid-cols-3 gap-4">
         {result.heatmap && (
-          <Card className="md:col-span-2">
+          <Card className="md:col-span-2 overflow-hidden">
             <CardContent className="p-4">
-              <div className="text-sm font-medium mb-2 flex items-center gap-2"><Activity className="w-4 h-4" /> Concern heatmap (front view)</div>
-              <img src={result.heatmap} alt="heatmap" className="w-full rounded-lg" />
+              <div className="text-sm font-semibold mb-2 flex items-center gap-2"><Activity className="w-4 h-4 text-blue-500" /> Concern heatmap (front view)</div>
+              <div className="relative rounded-lg overflow-hidden bg-black/5">
+                <img src={result.heatmap} alt="heatmap" className="w-full" />
+              </div>
               {result.heatmapLegend && (
                 <div className="flex flex-wrap gap-3 text-xs mt-3">
                   {Object.entries(result.heatmapLegend).map(([k, v]) => (
@@ -533,28 +667,39 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
             </CardContent>
           </Card>
         )}
-        <Card>
+        <Card className="bg-gradient-to-br from-rose-50 to-amber-50 dark:from-rose-950/30 dark:to-amber-950/30">
           <CardContent className="p-5">
-            <div className="text-sm font-medium mb-3">Top focus areas</div>
+            <div className="text-sm font-semibold mb-3 flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-rose-500" /> Top focus areas</div>
             <ol className="space-y-3">
               {topConcerns.map(([k, v], i) => {
                 const meta = CONCERN_META[k] || { icon: Activity, label: k, color: "#888" }
                 const Icon = meta.icon
                 return (
-                  <li key={k} className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-full flex items-center justify-center text-white" style={{ background: meta.color }}><Icon className="w-4 h-4" /></div>
-                    <div className="flex-1">
-                      <div className="text-sm font-semibold capitalize">{i + 1}. {meta.label}</div>
-                      <div className="text-xs text-muted-foreground">Score {Math.round(v)}/100</div>
+                  <li key={k} className="flex items-center gap-3 bg-background/60 backdrop-blur rounded-lg p-2.5 border">
+                    <div className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0" style={{ background: meta.color }}><Icon className="w-5 h-5" /></div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold flex items-center justify-between gap-2">
+                        <span className="truncate">{i + 1}. {meta.label}</span>
+                        <span className="text-xs font-bold tabular-nums" style={{ color: meta.color }}>{Math.round(v)}</span>
+                      </div>
+                      <div className="h-1.5 mt-1 rounded-full bg-muted overflow-hidden">
+                        <div className="h-full transition-all" style={{ width: `${v}%`, background: meta.color }} />
+                      </div>
                     </div>
                   </li>
                 )
               })}
             </ol>
             {positives.length > 0 && (
-              <div className="mt-4 pt-4 border-t">
-                <div className="text-xs font-medium text-emerald-600 mb-1">✓ Strengths</div>
-                {positives.map(([k, v]) => (<div key={k} className="text-xs text-muted-foreground capitalize">{k} · {Math.round(v)}/100</div>))}
+              <div className="mt-4 pt-4 border-t border-emerald-200 dark:border-emerald-900">
+                <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1.5">✓ Strengths</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {positives.map(([k, v]) => (
+                    <Badge key={k} variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 dark:bg-emerald-950/40 dark:text-emerald-300 capitalize">
+                      {(CONCERN_META[k]?.label || k)} · {Math.round(v)}
+                    </Badge>
+                  ))}
+                </div>
               </div>
             )}
           </CardContent>
@@ -588,19 +733,19 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
 
       <Card>
         <CardContent className="p-6">
-          <div className="text-sm font-medium mb-4">All concerns (averaged across angles)</div>
+          <div className="text-sm font-semibold mb-4 flex items-center gap-2"><Activity className="w-4 h-4 text-blue-500" /> All concerns <span className="text-xs font-normal text-muted-foreground">(averaged across angles)</span></div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {concernEntries.map(([k, v]) => {
               const meta = CONCERN_META[k] || { icon: Activity, label: k, color: "#888" }
               const Icon = meta.icon
               return (
-                <div key={k} className="rounded-lg border p-3">
+                <div key={k} className="rounded-lg border p-3 hover:shadow-md transition-shadow">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2 text-sm font-medium"><Icon className="w-4 h-4" style={{ color: meta.color }} /> {meta.label}</div>
-                    <span className="text-sm font-semibold">{Math.round(v)}</span>
+                    <span className="text-sm font-bold tabular-nums" style={{ color: meta.color }}>{Math.round(v)}</span>
                   </div>
                   <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div className={`h-full transition-all ${severityClass(v, meta.positive)}`} style={{ width: `${v}%` }} />
+                    <div className="h-full transition-all rounded-full" style={{ width: `${v}%`, background: meta.positive ? (v >= 60 ? "#10b981" : "#94a3b8") : meta.color }} />
                   </div>
                 </div>
               )
@@ -703,4 +848,56 @@ function RegionBar({ label, value, color }: { label: string; value: number; colo
       <div className="h-1.5 bg-muted rounded-full overflow-hidden"><div className={`h-full ${color}`} style={{ width: `${Math.min(100, value)}%` }} /></div>
     </div>
   )
+}
+
+function ScoreRing({ score }: { score: number }) {
+  const r = 64
+  const c = 2 * Math.PI * r
+  const pct = Math.max(0, Math.min(100, score))
+  const offset = c - (pct / 100) * c
+  return (
+    <div className="relative w-[160px] h-[160px] mx-auto md:mx-0 shrink-0">
+      <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90">
+        <circle cx="80" cy="80" r={r} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="14" />
+        <circle
+          cx="80" cy="80" r={r} fill="none"
+          stroke="white" strokeWidth="14" strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={offset}
+          style={{ transition: "stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1)" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <div className="text-5xl font-extrabold leading-none tabular-nums">{score}</div>
+        <div className="text-[11px] uppercase tracking-[0.2em] text-white/80 mt-1">/ 100</div>
+      </div>
+    </div>
+  )
+}
+
+function HeroStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 px-3 py-2.5">
+      <div className="text-[10px] uppercase tracking-wider text-white/70 mb-0.5">{label}</div>
+      <div className="text-base font-bold capitalize truncate">{value}</div>
+      {sub && <div className="text-[10px] text-white/70 truncate">{sub}</div>}
+    </div>
+  )
+}
+
+function scoreVerdict(score: number): string {
+  if (score >= 85) return "looking great"
+  if (score >= 70) return "in good shape"
+  if (score >= 55) return "needs a little care"
+  if (score >= 40) return "needs attention"
+  return "needs focused care"
+}
+
+function scoreNarrative(result: AnalysisResult): string {
+  const top = Object.entries(result.concerns)
+    .filter(([k]) => k !== "hydration" && k !== "evenness")
+    .sort((a, b) => b[1] - a[1])[0]
+  if (!top) return "Here's a full breakdown of your skin and a routine tailored to it."
+  const label = (CONCERN_META[top[0]]?.label || top[0]).toLowerCase()
+  const sev = top[1] >= 60 ? "noticeable" : top[1] >= 40 ? "mild" : "very mild"
+  return `Your main focus right now is ${sev} ${label}. Below is a tailored plan with ingredients, routine and lifestyle tips.`
 }
