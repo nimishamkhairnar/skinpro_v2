@@ -79,7 +79,7 @@ export function ProgressCalendar() {
   }
 
   return (
-    <section id="progress" className="py-16 bg-muted/30">
+    <section id="calendar" className="py-16 bg-muted/30">
       <div className="container mx-auto max-w-6xl px-4">
         <div className="text-center mb-8">
           <Badge variant="secondary" className="mb-3"><CalIcon className="w-3 h-3 mr-1" /> Progress</Badge>

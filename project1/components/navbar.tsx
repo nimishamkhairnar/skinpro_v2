@@ -9,9 +9,10 @@ import { useAuth } from "@/components/auth-provider"
 
 const navLinks = [
   { href: "#home", label: "Home" },
-  { href: "#about", label: "About" },
-  { href: "#prediction", label: "Prediction" },
-  { href: "#contact", label: "Contact" },
+  { href: "#prediction", label: "Live Scan" },
+  { href: "#tracker", label: "Routine" },
+  { href: "#products", label: "Products" },
+  { href: "#calendar", label: "Progress" },
 ]
 
 export function Navbar() {
@@ -87,7 +88,7 @@ export function Navbar() {
               </Button>
             )}
             <Button asChild size="sm" className="rounded-xl h-9 shadow-md shadow-primary/20 font-semibold animate-pulse-glow">
-              <Link href="#prediction">Get Started</Link>
+              <Link href="#prediction">Start Scan</Link>
             </Button>
           </div>
 
