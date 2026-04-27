@@ -864,27 +864,126 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
       </div>
 
       {/* Hero Score Card */}
-      <Card className="overflow-hidden border-0 bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-600 text-white shadow-xl">
-        <CardContent className="p-0">
-          <div className="grid md:grid-cols-[auto_1fr] gap-6 p-6 md:p-8 items-center">
-            <ScoreRing score={Math.round(result.overallScore)} />
+      <Card className="overflow-hidden border-0 bg-gradient-to-br from-blue-700 via-indigo-700 to-emerald-600 text-white shadow-2xl relative">
+        {/* aurora layers */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute -top-24 -left-20 w-72 h-72 rounded-full bg-cyan-400/30 blur-3xl hero-orb-a" />
+          <div className="absolute -bottom-28 -right-16 w-80 h-80 rounded-full bg-fuchsia-400/25 blur-3xl hero-orb-b" />
+          <div className="absolute top-1/2 left-1/3 w-60 h-60 rounded-full bg-emerald-300/20 blur-3xl hero-orb-c" />
+          <div className="absolute inset-0 opacity-[0.07]" style={{ backgroundImage: "radial-gradient(circle, white 1px, transparent 1px)", backgroundSize: "22px 22px" }} />
+          <div className="absolute inset-0 hero-shine" />
+        </div>
+
+        <CardContent className="p-0 relative">
+          {/* Top status strip */}
+          <div className="flex items-center justify-between gap-2 px-6 md:px-8 pt-4 text-[11px] font-mono uppercase tracking-widest text-white/85">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+              Live skin analysis
+            </span>
+            <span suppressHydrationWarning>{new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+          </div>
+
+          <div className="grid md:grid-cols-[auto_1fr] gap-6 md:gap-8 p-6 md:p-8 pt-5 items-center">
+            <ScoreRing score={Math.round(result.overallScore)} concerns={result.concerns} />
             <div className="space-y-4">
               <div>
-                <div className="text-xs uppercase tracking-[0.2em] text-white/70 mb-1">Your skin report</div>
-                <h3 className="text-2xl md:text-3xl font-bold leading-tight">
+                <div className="text-xs uppercase tracking-[0.2em] text-white/70 mb-1 inline-flex items-center gap-2">
+                  <Sparkles className="w-3 h-3" /> Your skin report
+                </div>
+                <h3 className="text-2xl md:text-3xl font-bold leading-tight capitalize">
                   {result.skinType.label} skin · {scoreVerdict(result.overallScore)}
                 </h3>
-                <p className="text-white/85 text-sm md:text-base mt-1">{scoreNarrative(result)}</p>
+                <p className="text-white/85 text-sm md:text-base mt-1.5 max-w-2xl">{scoreNarrative(result)}</p>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <HeroStat label="Skin type" value={result.skinType.label} sub={`${Math.round(result.skinType.confidence * 100)}% confidence`} />
-                {result.skinAge && <HeroStat label="Skin age" value={`~${result.skinAge.estimate}`} sub={result.skinAge.band} />}
-                <HeroStat label="Spots found" value={String(result.lesionCount)} sub={`${result.anglesAnalyzed} angle${result.anglesAnalyzed > 1 ? "s" : ""}`} />
-                <HeroStat label="Top concern" value={CONCERN_META[topConcerns[0]?.[0]]?.label || "—"} sub={topConcerns[0] ? `${Math.round(topConcerns[0][1])}/100` : ""} />
+                <HeroStat
+                  icon={ScanFace}
+                  tone="cyan"
+                  label="Skin type"
+                  value={result.skinType.label}
+                  sub={`${Math.round(result.skinType.confidence * 100)}% confidence`}
+                />
+                {result.skinAge && (
+                  <HeroStat
+                    icon={Clock}
+                    tone="violet"
+                    label="Skin age"
+                    value={`~${result.skinAge.estimate}`}
+                    sub={result.skinAge.band}
+                  />
+                )}
+                <HeroStat
+                  icon={Target}
+                  tone="amber"
+                  label="Spots found"
+                  value={String(result.lesionCount)}
+                  sub={`${result.anglesAnalyzed} angle${result.anglesAnalyzed > 1 ? "s" : ""}`}
+                />
+                <HeroStat
+                  icon={Flame}
+                  tone="rose"
+                  label="Top concern"
+                  value={CONCERN_META[topConcerns[0]?.[0]]?.label || "—"}
+                  sub={topConcerns[0] ? `${Math.round(topConcerns[0][1])}/100 severity` : ""}
+                />
+              </div>
+
+              {/* Quick action chips */}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href="#routine"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-white text-slate-900 hover:bg-white/90 transition shadow-md"
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> View tailored routine
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+                <a
+                  href="#products"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-white/15 backdrop-blur border border-white/25 hover:bg-white/25 transition"
+                >
+                  <Pill className="w-3.5 h-3.5" /> Recommended products
+                </a>
+                <a
+                  href="#coach"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-white/15 backdrop-blur border border-white/25 hover:bg-white/25 transition"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" /> Ask AI coach
+                </a>
               </div>
             </div>
           </div>
         </CardContent>
+
+        <style jsx global>{`
+          @keyframes hero-orb-float {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(20px, -10px) scale(1.08); }
+          }
+          .hero-orb-a { animation: hero-orb-float 9s ease-in-out infinite; }
+          .hero-orb-b { animation: hero-orb-float 11s ease-in-out infinite reverse; }
+          .hero-orb-c { animation: hero-orb-float 13s ease-in-out infinite; }
+          @keyframes hero-shine {
+            0%   { transform: translateX(-100%); opacity: 0; }
+            40%  { opacity: 0.35; }
+            100% { transform: translateX(100%); opacity: 0; }
+          }
+          .hero-shine {
+            background: linear-gradient(105deg, transparent 30%, rgba(255,255,255,0.18) 50%, transparent 70%);
+            animation: hero-shine 6s ease-in-out infinite;
+            mix-blend-mode: overlay;
+          }
+          @keyframes hero-stat-pop {
+            0% { transform: translateY(8px); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
+          }
+          .hero-stat-pop { animation: hero-stat-pop 0.5s cubic-bezier(.22,1,.36,1) both; }
+          @keyframes hero-ring-rotate {
+            from { transform: rotate(0deg); }
+            to   { transform: rotate(360deg); }
+          }
+          .hero-ring-rotate { animation: hero-ring-rotate 22s linear infinite; transform-origin: 50% 50%; }
+        `}</style>
       </Card>
 
       <AskCoachSuggestions result={result} />
@@ -1484,36 +1583,140 @@ function HoldProgress({ ms, total }: { ms: number; total: number }) {
   )
 }
 
-function ScoreRing({ score }: { score: number }) {
+function ScoreRing({ score, concerns }: { score: number; concerns?: Record<string, number> }) {
   const r = 64
   const c = 2 * Math.PI * r
   const pct = Math.max(0, Math.min(100, score))
-  const offset = c - (pct / 100) * c
+
+  // Animated count-up + arc fill
+  const [shown, setShown] = useState(0)
+  const [delta, setDelta] = useState<number | null>(null)
+
+  useEffect(() => {
+    // load previous score for delta
+    try {
+      const prev = parseFloat(localStorage.getItem("skinpro:lastScore") || "")
+      if (!Number.isNaN(prev)) setDelta(score - Math.round(prev))
+      localStorage.setItem("skinpro:lastScore", String(score))
+    } catch {}
+    // ease count-up
+    const start = performance.now()
+    const dur = 1100
+    let raf = 0
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / dur)
+      const eased = 1 - Math.pow(1 - k, 3)
+      setShown(Math.round(pct * eased))
+      if (k < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [score, pct])
+
+  const offset = c - (shown / 100) * c
+
+  // Grade letter
+  const grade =
+    pct >= 90 ? "A+" :
+    pct >= 80 ? "A"  :
+    pct >= 70 ? "B"  :
+    pct >= 55 ? "C"  :
+    pct >= 40 ? "D"  : "E"
+  const gradeColor =
+    pct >= 80 ? "from-emerald-400 to-teal-500" :
+    pct >= 70 ? "from-cyan-400 to-blue-500" :
+    pct >= 55 ? "from-amber-400 to-orange-500" :
+    "from-rose-400 to-red-500"
+
   return (
-    <div className="relative w-[160px] h-[160px] mx-auto md:mx-0 shrink-0">
-      <svg viewBox="0 0 160 160" className="w-full h-full -rotate-90">
-        <circle cx="80" cy="80" r={r} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="14" />
+    <div className="relative w-[180px] h-[180px] mx-auto md:mx-0 shrink-0">
+      {/* glow halo */}
+      <div className="absolute inset-2 rounded-full bg-white/20 blur-2xl pointer-events-none" />
+      {/* rotating decorative outer ring */}
+      <svg viewBox="0 0 180 180" className="absolute inset-0 w-full h-full hero-ring-rotate pointer-events-none">
+        <circle cx="90" cy="90" r="82" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="1" strokeDasharray="3 6" />
+      </svg>
+
+      <svg viewBox="0 0 180 180" className="w-full h-full -rotate-90 relative">
+        <defs>
+          <linearGradient id="hero-ring" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="60%" stopColor="#a7f3d0" />
+            <stop offset="100%" stopColor="#5eead4" />
+          </linearGradient>
+          <filter id="hero-ring-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="3" result="b" />
+            <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+        {/* track */}
+        <circle cx="90" cy="90" r={r} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="14" />
+        {/* progress */}
         <circle
-          cx="80" cy="80" r={r} fill="none"
-          stroke="white" strokeWidth="14" strokeLinecap="round"
+          cx="90" cy="90" r={r} fill="none"
+          stroke="url(#hero-ring)" strokeWidth="14" strokeLinecap="round"
           strokeDasharray={c} strokeDashoffset={offset}
-          style={{ transition: "stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1)" }}
+          filter="url(#hero-ring-glow)"
+          style={{ transition: "stroke-dashoffset 0.05s linear" }}
         />
       </svg>
+
+      {/* center */}
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <div className="text-5xl font-extrabold leading-none tabular-nums">{score}</div>
-        <div className="text-[11px] uppercase tracking-[0.2em] text-white/80 mt-1">/ 100</div>
+        <div className="text-[11px] uppercase tracking-[0.25em] text-white/80">Skin score</div>
+        <div className="text-[58px] font-extrabold leading-none tabular-nums drop-shadow-md">{shown}</div>
+        <div className="text-[10px] uppercase tracking-[0.25em] text-white/70 mt-0.5">/ 100</div>
+        {delta !== null && delta !== 0 && (
+          <div className={`mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+            delta > 0 ? "bg-emerald-400/25 text-emerald-100" : "bg-rose-400/25 text-rose-100"
+          }`}>
+            {delta > 0 ? "▲" : "▼"} {Math.abs(delta)} vs last
+          </div>
+        )}
+      </div>
+
+      {/* grade badge */}
+      <div className={`absolute -top-1 -right-1 w-12 h-12 rounded-full bg-gradient-to-br ${gradeColor} text-white font-extrabold text-lg flex items-center justify-center shadow-lg ring-4 ring-white/20`}>
+        {grade}
       </div>
     </div>
   )
 }
 
-function HeroStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function HeroStat({
+  icon: Icon,
+  tone,
+  label,
+  value,
+  sub,
+}: {
+  icon: any
+  tone: "cyan" | "violet" | "amber" | "rose"
+  label: string
+  value: string
+  sub?: string
+}) {
+  const tones: Record<string, { bg: string; ring: string; iconBg: string }> = {
+    cyan:   { bg: "from-cyan-400/25 to-blue-500/15",   ring: "border-cyan-200/30",  iconBg: "from-cyan-300 to-sky-500" },
+    violet: { bg: "from-violet-400/25 to-purple-500/15", ring: "border-violet-200/30", iconBg: "from-violet-300 to-purple-500" },
+    amber:  { bg: "from-amber-400/25 to-orange-500/15", ring: "border-amber-200/30", iconBg: "from-amber-300 to-orange-500" },
+    rose:   { bg: "from-rose-400/25 to-pink-500/15",   ring: "border-rose-200/30",  iconBg: "from-rose-300 to-pink-500" },
+  }
+  const t = tones[tone]
   return (
-    <div className="rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 px-3 py-2.5">
-      <div className="text-[10px] uppercase tracking-wider text-white/70 mb-0.5">{label}</div>
-      <div className="text-base font-bold capitalize truncate">{value}</div>
-      {sub && <div className="text-[10px] text-white/70 truncate">{sub}</div>}
+    <div className={`hero-stat-pop relative rounded-2xl bg-gradient-to-br ${t.bg} backdrop-blur-md border ${t.ring} px-3 py-3 hover:-translate-y-0.5 hover:shadow-lg transition group overflow-hidden`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] uppercase tracking-wider text-white/75 mb-0.5">{label}</div>
+          <div className="text-base font-extrabold capitalize truncate">{value}</div>
+          {sub && <div className="text-[10px] text-white/75 truncate">{sub}</div>}
+        </div>
+        <div className={`shrink-0 w-8 h-8 rounded-xl bg-gradient-to-br ${t.iconBg} flex items-center justify-center shadow-md group-hover:scale-110 transition`}>
+          <Icon className="w-4 h-4 text-white" />
+        </div>
+      </div>
+      {/* shimmer */}
+      <span className="absolute -inset-x-10 -top-10 h-20 rotate-12 bg-white/15 blur-xl opacity-0 group-hover:opacity-100 transition-opacity" />
     </div>
   )
 }
