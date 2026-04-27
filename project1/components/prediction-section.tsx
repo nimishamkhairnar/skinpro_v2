@@ -461,6 +461,7 @@ export function PredictionSection() {
                         <div className="text-center">
                           <p className="font-bold text-foreground text-lg">Analyzing your image...</p>
                           <p className="text-sm text-muted-foreground mt-1">AI is processing the skin condition</p>
+                          <p className="text-xs text-muted-foreground/70 mt-2">First request may take up to a minute (free hosting cold-start)</p>
                         </div>
                         <div className="flex gap-1.5">
                           <span className="w-2.5 h-2.5 bg-primary rounded-full animate-bounce [animation-delay:0ms]" />

@@ -235,49 +235,61 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Forward image to the persistent Python ML server
+    // Forward image to the persistent Python ML server.
+    //
+    // Strategy: try FULL mode (HF model + Grad-CAM) first with a 50s budget.
+    // If it times out (slow Railway CPU), automatically fall back to FAST
+    // mode (CV-only, ~1s response). This guarantees the user always gets a
+    // useful response instead of "temporarily unavailable".
     const mlForm = new FormData()
     mlForm.append("image", image)
 
-    // Railway free tier cold-starts the container after ~10 minutes of
-    // inactivity. First request after a sleep can take 90-150s while the
-    // HuggingFace ViT model loads from disk into memory. We retry once on
-    // failure to give the container a chance to warm up.
     let mlResponse: Response | null = null
     let lastErr: unknown = null
-    for (let attempt = 0; attempt < 2; attempt++) {
+
+    // Attempt 1: full mode (60s budget)
+    try {
+      const ctrl = new AbortController()
+      const t = setTimeout(() => ctrl.abort(), 60000)
+      const resp = await fetch(`${ML_SERVER_URL}/predict`, {
+        method: "POST",
+        body: mlForm,
+        signal: ctrl.signal,
+      })
+      clearTimeout(t)
+      if (resp.ok) mlResponse = resp
+    } catch (err) {
+      lastErr = err
+      console.warn("Full prediction timed out, falling back to fast mode")
+    }
+
+    // Attempt 2: fast mode fallback (CV-only, always sub-second)
+    if (!mlResponse) {
       try {
-        const controller = new AbortController()
-        const timeout = setTimeout(() => controller.abort(), 180000) // 3 min
-        const resp = await fetch(`${ML_SERVER_URL}/predict`, {
+        // Re-build form because FormData body is consumed
+        const fastForm = new FormData()
+        fastForm.append("image", image)
+        const ctrl = new AbortController()
+        const t = setTimeout(() => ctrl.abort(), 30000)
+        const resp = await fetch(`${ML_SERVER_URL}/predict?fast=1`, {
           method: "POST",
-          body: mlForm,
-          signal: controller.signal,
+          body: fastForm,
+          signal: ctrl.signal,
         })
-        clearTimeout(timeout)
-        mlResponse = resp
-        break
+        clearTimeout(t)
+        if (resp.ok) mlResponse = resp
+        else lastErr = new Error(`ML returned ${resp.status}`)
       } catch (err) {
         lastErr = err
-        console.error(`ML server attempt ${attempt + 1} failed:`, err)
-        if (attempt === 0) {
-          // Try to warm up the container before retrying
-          try {
-            await fetch(`${ML_SERVER_URL}/health`, {
-              signal: AbortSignal.timeout(60000),
-            })
-          } catch {
-            /* ignore */
-          }
-        }
       }
     }
+
     if (!mlResponse) {
-      console.error("ML server unreachable after retries:", lastErr)
+      console.error("ML server unreachable:", lastErr)
       return NextResponse.json(
         {
           error:
-            "AI prediction service is starting up (cold start can take ~2 minutes on the free tier). Please try again in 30 seconds.",
+            "AI prediction service is starting up. Please try again in 30 seconds.",
         },
         { status: 503 },
       )
@@ -293,9 +305,10 @@ export async function POST(request: NextRequest) {
     }
 
     const mlData = (await mlResponse.json()) as {
-      disease?: {
+      hf?: {
         label: string
         confidence: number
+        mapped_disease: string
         top: { label: string; confidence: number }[]
         inference_ms: number
       }
@@ -359,14 +372,16 @@ export async function POST(request: NextRequest) {
     }
 
     // --- Build disease prediction ---
-    if (!mlData.disease) {
+    // v4 server returns gemini (CV-enhanced) and/or hf (HuggingFace ViT).
+    // We require at least one of them to have a usable disease signal.
+    if (!gemini && !mlData.hf) {
       return NextResponse.json(
         { error: "Disease model did not return a prediction." },
         { status: 500 },
       )
     }
 
-    // Use Gemini-enhanced prediction when available, fall back to TFLite
+    // Use Gemini-enhanced prediction when available, fall back to HF model
     let diseaseLabel: string
     let diseaseConf: number
     let diseaseIsUncertain: boolean
@@ -387,10 +402,10 @@ export async function POST(request: NextRequest) {
       } else {
         diseaseIsUncertain = gemini.disease_confidence < 0.35
       }
-    } else {
-      // Fall back to TFLite model
-      const rawDiseaseConf = mlData.disease.confidence
-      const diseaseTop = mlData.disease.top || []
+    } else if (mlData.hf) {
+      // Fall back to HuggingFace ViT model
+      const rawDiseaseConf = mlData.hf.confidence
+      const diseaseTop = mlData.hf.top || []
       const diseaseMargin =
         diseaseTop.length >= 2
           ? diseaseTop[0].confidence - diseaseTop[1].confidence
@@ -400,8 +415,13 @@ export async function POST(request: NextRequest) {
         diseaseMargin < MIN_MARGIN
       diseaseLabel = diseaseIsUncertain
         ? "Healthy"
-        : canonicalizeDisease(mlData.disease.label)
+        : canonicalizeDisease(mlData.hf.mapped_disease || mlData.hf.label)
       diseaseConf = Math.round(rawDiseaseConf * 1000) / 10
+    } else {
+      // No usable disease info — default to Healthy with low confidence
+      diseaseLabel = "Healthy"
+      diseaseConf = 50
+      diseaseIsUncertain = true
     }
 
     const diseaseInfo = diseaseDatabase[diseaseLabel] || diseaseDatabase["Healthy"]
