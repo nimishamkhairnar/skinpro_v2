@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createUser, publicUser } from "@/lib/user-store"
+import { signToken } from "@/lib/auth-token"
 
 export async function POST(request: NextRequest) {
   try {
@@ -7,15 +8,13 @@ export async function POST(request: NextRequest) {
     const r = createUser({ email, password, name, plan: "free", role: "user" })
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 })
 
-    const token = Buffer.from(
-      JSON.stringify({
-        email: r.user.email,
-        role: r.user.role,
-        name: r.user.name,
-        plan: r.user.plan,
-        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-      })
-    ).toString("base64")
+    const token = signToken({
+      email: r.user.email,
+      role: r.user.role,
+      name: r.user.name,
+      plan: r.user.plan,
+      provider: "password",
+    })
 
     const response = NextResponse.json({ success: true, user: publicUser(r.user) })
     response.cookies.set("auth-token", token, {

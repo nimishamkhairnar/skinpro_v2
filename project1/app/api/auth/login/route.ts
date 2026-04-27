@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { verifyCredentials, publicUser } from "@/lib/user-store"
+import { signToken } from "@/lib/auth-token"
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,15 +15,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid email or password" }, { status: 401 })
     }
 
-    const token = Buffer.from(
-      JSON.stringify({
-        email: account.email,
-        role: account.role,
-        name: account.name,
-        plan: account.plan,
-        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-      })
-    ).toString("base64")
+    const token = signToken({
+      email: account.email,
+      role: account.role,
+      name: account.name,
+      plan: account.plan,
+      provider: "password",
+    })
 
     const response = NextResponse.json({ success: true, user: publicUser(account) })
     response.cookies.set("auth-token", token, {

@@ -8,17 +8,13 @@ import {
   Plan,
   Role,
 } from "@/lib/user-store"
+import { verifyToken } from "@/lib/auth-token"
 
 function requireAdmin(request: NextRequest) {
   const token = request.cookies.get("auth-token")?.value
-  if (!token) return null
-  try {
-    const decoded = JSON.parse(Buffer.from(token, "base64").toString())
-    if (decoded.exp < Date.now() || decoded.role !== "admin") return null
-    return decoded
-  } catch {
-    return null
-  }
+  const decoded = verifyToken(token)
+  if (!decoded || decoded.role !== "admin") return null
+  return decoded
 }
 
 export async function GET(request: NextRequest) {

@@ -9,6 +9,7 @@
 import fs from "fs"
 import path from "path"
 import os from "os"
+import crypto from "crypto"
 
 export type Plan = "free" | "pro" | "premium"
 export type Role = "user" | "admin"
@@ -16,12 +17,36 @@ export type Role = "user" | "admin"
 export interface UserRecord {
   email: string
   name: string
-  password: string // plaintext for demo only — replace with hash for production
+  password: string // scrypt hash ("scrypt:<salt>:<hash>") or legacy plaintext
   role: Role
   plan: Plan
   disabled: boolean
   createdAt: number
   scansThisMonth: number
+  provider?: "password" | "google" | "apple" | "github"
+}
+
+// ---- password hashing -------------------------------------------------------
+function hashPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString("hex")
+  const derived = crypto.scryptSync(plain, salt, 64).toString("hex")
+  return `scrypt:${salt}:${derived}`
+}
+function verifyPassword(plain: string, stored: string): boolean {
+  try {
+    if (stored.startsWith("scrypt:")) {
+      const [, salt, hash] = stored.split(":")
+      const derived = crypto.scryptSync(plain, salt, 64)
+      const known = Buffer.from(hash, "hex")
+      return derived.length === known.length && crypto.timingSafeEqual(derived, known)
+    }
+    // Legacy plaintext fallback (timing-safe)
+    const a = Buffer.from(plain)
+    const b = Buffer.from(stored)
+    return a.length === b.length && crypto.timingSafeEqual(a, b)
+  } catch {
+    return false
+  }
 }
 
 const PLAN_LIMITS: Record<Plan, { scansPerMonth: number; aiChat: boolean; products: boolean }> = {
@@ -36,12 +61,13 @@ const SEED: UserRecord[] = [
   {
     email: "8080@gmail.com",
     name: "Admin",
-    password: "8080",
+    password: hashPassword("8080"),
     role: "admin",
     plan: "premium",
     disabled: false,
     createdAt: Date.now(),
     scansThisMonth: 0,
+    provider: "password",
   },
 ]
 
@@ -111,12 +137,13 @@ export function createUser(input: {
   const u: UserRecord = {
     email,
     name: input.name?.trim() || email.split("@")[0],
-    password: input.password,
+    password: hashPassword(input.password),
     role: input.role || "user",
     plan: input.plan || "free",
     disabled: false,
     createdAt: Date.now(),
     scansThisMonth: 0,
+    provider: "password",
   }
   s.set(email, u)
   saveToDisk(s)
@@ -130,7 +157,15 @@ export function updateUser(
   const s = store()
   const u = s.get(email.toLowerCase())
   if (!u) return null
-  const next: UserRecord = { ...u, ...patch }
+  // Auto-hash if caller supplied a raw password
+  const next: UserRecord = {
+    ...u,
+    ...patch,
+    password:
+      patch.password !== undefined && !patch.password.startsWith("scrypt:")
+        ? hashPassword(patch.password)
+        : patch.password ?? u.password,
+  }
   s.set(u.email, next)
   saveToDisk(s)
   return next
@@ -145,7 +180,44 @@ export function deleteUser(email: string): boolean {
 
 export function verifyCredentials(email: string, password: string): UserRecord | null {
   const u = getUser(email)
-  if (!u || u.disabled || u.password !== password) return null
+  if (!u || u.disabled) return null
+  if (!verifyPassword(password, u.password)) return null
+  // Auto-upgrade legacy plaintext to scrypt on successful login
+  if (!u.password.startsWith("scrypt:")) {
+    const upgraded = { ...u, password: hashPassword(password) }
+    store().set(u.email, upgraded)
+    saveToDisk(store())
+    return upgraded
+  }
+  return u
+}
+
+/**
+ * Find or create a user from a verified OAuth profile (e.g. Google).
+ * No password is stored — the account is OAuth-only.
+ */
+export function upsertOAuthUser(input: {
+  email: string
+  name?: string
+  provider: "google" | "apple" | "github"
+}): UserRecord {
+  const email = input.email.trim().toLowerCase()
+  const s = store()
+  const existing = s.get(email)
+  if (existing) return existing
+  const u: UserRecord = {
+    email,
+    name: input.name?.trim() || email.split("@")[0],
+    password: "oauth:" + crypto.randomBytes(16).toString("hex"), // unusable
+    role: "user",
+    plan: "free",
+    disabled: false,
+    createdAt: Date.now(),
+    scansThisMonth: 0,
+    provider: input.provider,
+  }
+  s.set(email, u)
+  saveToDisk(s)
   return u
 }
 

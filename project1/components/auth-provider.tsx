@@ -15,7 +15,9 @@ interface AuthContextType {
   user: User | null
   isLoading: boolean
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>
+  signup: (name: string, email: string, password: string) => Promise<{ success: boolean; error?: string }>
   logout: () => Promise<void>
+  loginWithProvider: (provider: "google" | "apple" | "github") => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -62,13 +64,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const signup = async (name: string, email: string, password: string) => {
+    try {
+      const res = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, password }),
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        setUser(data.user)
+        return { success: true }
+      }
+      return { success: false, error: data.error || "Sign up failed" }
+    } catch {
+      return { success: false, error: "Network error" }
+    }
+  }
+
+  const loginWithProvider = (provider: "google" | "apple" | "github") => {
+    const next = typeof window !== "undefined" ? window.location.pathname : "/"
+    window.location.href = `/api/auth/oauth/${provider}?next=${encodeURIComponent(next === "/login" || next === "/signup" ? "/" : next)}`
+  }
+
   const logout = async () => {
     await fetch("/api/auth/logout", { method: "POST" })
     setUser(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, logout }}>
+    <AuthContext.Provider value={{ user, isLoading, login, signup, logout, loginWithProvider }}>
       {children}
     </AuthContext.Provider>
   )

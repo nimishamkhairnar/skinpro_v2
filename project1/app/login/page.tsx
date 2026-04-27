@@ -1,242 +1,190 @@
 "use client"
 
-import { useState } from "react"
-import { useRouter } from "next/navigation"
+import { useEffect, useState, Suspense } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
-import { Eye, EyeOff, Lock, Mail, ArrowRight, ArrowLeft, Sparkles, Shield, Heart, Camera, Upload } from "lucide-react"
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  ArrowRight,
+  AlertCircle,
+  Loader2,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/components/auth-provider"
+import { AuthShell, SocialButtons, OrDivider } from "@/components/auth-shell"
 
-export default function LoginPage() {
+function oauthErrorMessage(code: string | null, provider: string | null) {
+  if (!code) return null
+  if (code === "oauth_not_configured") {
+    if (provider === "google")
+      return "Google sign-in isn't configured on this server yet. Please use email and password for now."
+    return `${provider ? provider[0].toUpperCase() + provider.slice(1) : "Social"} sign-in is coming soon. Please use email and password for now.`
+  }
+  if (code === "oauth_state_invalid" || code === "oauth_state_mismatch")
+    return "Sign-in session expired. Please try again."
+  if (code === "oauth_email_unverified")
+    return "Your social account email is not verified."
+  return "Could not complete social sign-in. Please try again."
+}
+
+function LoginInner() {
+  const router = useRouter()
+  const params = useSearchParams()
+  const { login, loginWithProvider, user } = useAuth()
+
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
-  const [showPasswordField, setShowPasswordField] = useState(false)
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
-  const { login, user } = useAuth()
-  const router = useRouter()
+  const [socialLoading, setSocialLoading] = useState<string | null>(null)
 
-  if (user) {
-    router.push("/")
-    return null
-  }
+  useEffect(() => {
+    if (user) router.replace("/")
+  }, [user, router])
+
+  useEffect(() => {
+    const errCode = params.get("error")
+    const provider = params.get("provider")
+    const msg = oauthErrorMessage(errCode, provider)
+    if (msg) setError(msg)
+  }, [params])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!showPasswordField) {
-      if (!email) return
-      setShowPasswordField(true)
-      return
-    }
     setError("")
     setIsLoading(true)
     const result = await login(email, password)
+    setIsLoading(false)
     if (result.success) {
       router.push("/")
     } else {
       setError(result.error || "Invalid credentials")
     }
-    setIsLoading(false)
+  }
+
+  const handleProvider = (p: "google" | "apple" | "github") => {
+    setSocialLoading(p)
+    loginWithProvider(p)
   }
 
   return (
-    <div className="min-h-screen flex">
-      {/* Left Side — Branding Panel */}
-      <div className="hidden lg:flex lg:w-[45%] relative bg-gradient-to-br from-primary via-primary/90 to-secondary overflow-hidden">
-        <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmZmZmYiIGZpbGwtb3BhY2l0eT0iMC4wNiI+PGNpcmNsZSBjeD0iMzAiIGN5PSIzMCIgcj0iMiIvPjwvZz48L2c+PC9zdmc+')] opacity-80" />
-        <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-white/5 blur-3xl" />
-        <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-white/5 blur-3xl" />
-        <div className="relative z-10 flex flex-col justify-between p-12 text-white w-full">
-          <div>
-            <Link href="/" className="inline-flex items-center gap-2 text-white/80 hover:text-white transition-colors text-sm mb-16">
-              <ArrowLeft className="w-4 h-4" />
-              Back to Home
-            </Link>
-            <h1 className="text-5xl font-bold leading-tight mb-4">
-              SkinInsight<br />
-              <span className="text-white/80">AI Pro</span>
-            </h1>
-            <p className="text-lg text-white/70 max-w-md leading-relaxed">
-              Understand your skin with AI-powered analysis and personalized health recommendations.
-            </p>
+    <AuthShell
+      title="Welcome back"
+      subtitle="Sign in to continue your skin journey"
+      banner={
+        error ? (
+          <div className="mb-5 flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-200">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span className="leading-relaxed">{error}</span>
           </div>
-
-          <div className="space-y-5">
-            <div className="flex items-start gap-4 p-4 rounded-2xl bg-white/5 backdrop-blur-sm border border-white/10">
-              <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                <Camera className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="font-semibold">Real-time Scan</p>
-                <p className="text-sm text-white/60">Use your camera for instant skin analysis</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-4 p-4 rounded-2xl bg-white/5 backdrop-blur-sm border border-white/10">
-              <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                <Heart className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="font-semibold">Health Insights</p>
-                <p className="text-sm text-white/60">Diet, lifestyle & skincare recommendations</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-4 p-4 rounded-2xl bg-white/5 backdrop-blur-sm border border-white/10">
-              <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="font-semibold">Privacy First</p>
-                <p className="text-sm text-white/60">Your images are never stored on our servers</p>
-              </div>
-            </div>
-          </div>
-
-          <p className="text-xs text-white/30">
-            &copy; {new Date().getFullYear()} SkinInsight AI Pro. All rights reserved.
-          </p>
+        ) : null
+      }
+      footer={
+        <div className="text-center text-sm text-slate-400">
+          New to SkinInsight?{" "}
+          <Link href="/signup" className="text-indigo-400 font-semibold hover:text-indigo-300">
+            Create an account
+          </Link>
         </div>
-      </div>
+      }
+    >
+      <SocialButtons onProvider={handleProvider} loading={socialLoading} />
+      <OrDivider />
 
-      {/* Right Side — Login Form */}
-      <div className="w-full lg:w-[55%] flex items-center justify-center bg-background px-6 py-12 relative">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,_var(--tw-gradient-stops))] from-primary/5 via-transparent to-transparent" />
-
-        <div className="w-full max-w-md relative z-10">
-          {/* Mobile back link */}
-          <div className="lg:hidden mb-8">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors text-sm"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Home
-            </Link>
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div>
+          <label htmlFor="email" className="block text-[13px] font-semibold text-slate-200 mb-2">
+            Email address
+          </label>
+          <div className="relative">
+            <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              required
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-12 pl-11 pr-4 text-[15px] rounded-xl bg-white/[0.04] border-white/10 text-slate-100 placeholder:text-slate-500 focus-visible:border-indigo-400/60 focus-visible:ring-2 focus-visible:ring-indigo-400/20"
+            />
           </div>
+        </div>
 
-          {/* Header */}
-          <div className="mb-10">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center">
-                <Sparkles className="w-6 h-6 text-primary" />
-              </div>
-              <span className="text-lg font-semibold text-foreground lg:hidden">
-                SkinInsight <span className="text-primary">AI</span>
-              </span>
-            </div>
-            <h2 className="text-3xl font-bold text-foreground tracking-tight">
-              Welcome back
-            </h2>
-            <p className="text-muted-foreground mt-2 text-base">
-              Sign in to access your skin analysis dashboard
-            </p>
-          </div>
-
-          {/* Error */}
-          {error && (
-            <div className="mb-6 p-4 rounded-2xl bg-destructive/10 border border-destructive/20 text-sm text-destructive flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-destructive shrink-0" />
-              {error}
-            </div>
-          )}
-
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-foreground mb-2">Email address</label>
-              <div className="relative">
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground/60" />
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="h-12 pl-12 text-base rounded-xl border-border/80 bg-muted/20 focus:bg-background focus:border-primary/50 transition-all"
-                  required
-                  autoFocus
-                />
-              </div>
-            </div>
-
-            {showPasswordField && (
-              <div className="animate-in slide-in-from-top-2 duration-300">
-                <label htmlFor="password" className="block text-sm font-medium text-foreground mb-2">Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground/60" />
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="h-12 pl-12 pr-12 text-base rounded-xl border-border/80 bg-muted/20 focus:bg-background focus:border-primary/50 transition-all"
-                    required
-                    autoFocus
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              className="w-full h-12 text-base rounded-xl gap-2 font-semibold shadow-lg shadow-primary/20"
-              disabled={isLoading}
-            >
-              {isLoading ? (
-                <span className="flex items-center gap-2">
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Signing in...
-                </span>
-              ) : showPasswordField ? (
-                <>
-                  Sign In
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              ) : (
-                <>
-                  Continue
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </Button>
-          </form>
-
-          {!showPasswordField && (
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <label htmlFor="password" className="text-[13px] font-semibold text-slate-200">
+              Password
+            </label>
             <button
               type="button"
-              onClick={() => setShowPasswordField(true)}
-              className="w-full mt-3 text-sm text-muted-foreground hover:text-primary transition-colors"
+              onClick={() =>
+                alert("Password reset is coming soon. Please contact support.")
+              }
+              className="text-[12px] text-indigo-400 hover:text-indigo-300 font-medium"
             >
-              Use password instead
+              Forgot?
             </button>
-          )}
-
-          {/* Sign-up nudge */}
-          <div className="mt-6 text-center text-sm text-muted-foreground">
-            New here?{" "}
-            <Link href="/signup" className="text-primary font-semibold hover:underline">
-              Create a free account
-            </Link>
           </div>
-
-          {/* Footer */}
-          <p className="mt-8 text-center text-xs text-muted-foreground leading-relaxed">
-            By continuing, you agree to our{" "}
-            <span className="underline underline-offset-2 hover:text-foreground cursor-pointer transition-colors">Terms</span>
-            {" "}and{" "}
-            <span className="underline underline-offset-2 hover:text-foreground cursor-pointer transition-colors">Privacy Policy</span>.
-          </p>
+          <div className="relative">
+            <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+            <Input
+              id="password"
+              type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
+              required
+              placeholder="Your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-12 pl-11 pr-11 text-[15px] rounded-xl bg-white/[0.04] border-white/10 text-slate-100 placeholder:text-slate-500 focus-visible:border-indigo-400/60 focus-visible:ring-2 focus-visible:ring-indigo-400/20"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-slate-400 hover:text-slate-200"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
+
+        <Button
+          type="submit"
+          disabled={isLoading || !email || !password}
+          className="w-full h-12 text-[15px] rounded-xl gap-2 font-bold text-white border-0 disabled:opacity-50"
+          style={{
+            background: "linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)",
+            boxShadow:
+              "0 8px 22px rgba(168,85,247,0.35), inset 0 1px 0 rgba(255,255,255,0.2)",
+          }}
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Signing in…
+            </>
+          ) : (
+            <>
+              Sign in
+              <ArrowRight className="w-4 h-4" />
+            </>
+          )}
+        </Button>
+      </form>
+    </AuthShell>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+      <LoginInner />
+    </Suspense>
   )
 }
