@@ -2,7 +2,8 @@
 pillow>=10.0
 flask>=3.0
 flask-cors>=4.0
-# v4: HuggingFace pretrained skin disease classifier + Grad-CAM (CPU-only PyTorch)
+# v4: HuggingFace pretrained skin disease classifier + Grad-CAM (CPU-only)
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.1
+torchvision>=0.16
 transformers>=4.40
