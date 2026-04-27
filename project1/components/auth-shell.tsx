@@ -43,16 +43,16 @@ export function AuthShell({ title, subtitle, children, footer, banner }: AuthShe
         <span className="absolute -bottom-32 -left-20 w-[28rem] h-[28rem] rounded-full bg-indigo-500/20 blur-3xl" />
 
         <div className="relative z-10 flex flex-col justify-between p-10 xl:p-14 w-full text-white">
-          {/* Top: brand + back */}
+          {/* Top: back link + brand (separate rows, no overlap) */}
           <div>
             <Link
               href="/"
-              className="inline-flex items-center gap-2 text-white/70 hover:text-white text-sm font-medium transition-colors mb-12"
+              className="inline-flex items-center gap-2 text-white/70 hover:text-white text-sm font-medium transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               Back to home
             </Link>
-            <Link href="/" className="inline-flex items-center gap-3">
+            <Link href="/" className="inline-flex items-center gap-3 mt-8 mb-4">
               <span
                 className="relative w-11 h-11 rounded-xl flex items-center justify-center overflow-hidden"
                 style={{
@@ -76,7 +76,7 @@ export function AuthShell({ title, subtitle, children, footer, banner }: AuthShe
               </span>
             </Link>
 
-            <h2 className="mt-12 text-4xl xl:text-5xl font-extrabold leading-tight tracking-tight">
+            <h2 className="mt-8 text-4xl xl:text-5xl font-extrabold leading-tight tracking-tight">
               Your skin,
               <br />
               <span className="gradient-text-aurora">decoded by AI.</span>
