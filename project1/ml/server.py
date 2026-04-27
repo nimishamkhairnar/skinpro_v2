@@ -76,7 +76,7 @@ SKIN_TYPE_LABELS_PATH = os.path.join(HERE, "skin_type_labels.txt")
 PORT = int(os.environ.get("PORT", "5001"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 
-VERSION = "7.1.0-skincare-pro"
+VERSION = "7.3.0-skincare-pro"
 
 
 # ---------------------------------------------------------------------------
@@ -665,15 +665,86 @@ def _analyze_regions(rgb: np.ndarray, mask: np.ndarray) -> Dict[str, Dict[str, f
     return out
 
 
+def _score_dark_circles(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, np.ndarray]:
+    """Heuristic dark-circle detector. Without face landmarks, we use a
+    geometric approximation: under-eye is roughly the band at 38-52% Y inside
+    left and right eye columns (20-40% X and 60-80% X). We compare the
+    luminance of those bands to the cheek baseline just below (52-66% Y).
+    Returns score 0-100 and a binary ROI mask used for overlay.
+    """
+    h, w = rgb.shape[:2]
+    if h < 30 or w < 30:
+        return 0.0, np.zeros_like(mask)
+    ycrcb = cv2.cvtColor(rgb, cv2.COLOR_RGB2YCrCb)
+    Y = ycrcb[..., 0].astype(np.float32)
+    roi_mask = np.zeros_like(mask, dtype=np.uint8)
+    score_acc = 0.0
+    n = 0
+    for x0_pct, x1_pct in [(0.20, 0.40), (0.60, 0.80)]:
+        eye_band = Y[int(h * 0.38):int(h * 0.52), int(w * x0_pct):int(w * x1_pct)]
+        cheek_band = Y[int(h * 0.55):int(h * 0.68), int(w * x0_pct):int(w * x1_pct)]
+        em = mask[int(h * 0.38):int(h * 0.52), int(w * x0_pct):int(w * x1_pct)]
+        cm = mask[int(h * 0.55):int(h * 0.68), int(w * x0_pct):int(w * x1_pct)]
+        if em.sum() < 30 or cm.sum() < 30:
+            continue
+        # only consider skin pixels in each band
+        eye_med = float(np.median(eye_band[em > 0])) if em.sum() else 0.0
+        cheek_med = float(np.median(cheek_band[cm > 0])) if cm.sum() else 0.0
+        if cheek_med <= 0:
+            continue
+        # how much darker the under-eye is than the cheek baseline
+        delta = max(0.0, cheek_med - eye_med)
+        # 0 delta = no shadow, 25+ delta = strong dark circle
+        score_acc += min(100.0, delta * 4.0)
+        n += 1
+        roi_mask[int(h * 0.38):int(h * 0.52), int(w * x0_pct):int(w * x1_pct)] = 1
+    score = score_acc / max(1, n)
+    return float(round(score, 1)), roi_mask
+
+
+def _score_blackheads(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, int]:
+    """Detect tiny dark dots concentrated in the T-zone (forehead + nose).
+    Uses a top-hat-like operation on the inverted luminance."""
+    h, w = rgb.shape[:2]
+    if h < 20 or w < 20:
+        return 0.0, 0
+    # T-zone ROI: forehead + central nose strip
+    tzone = np.zeros_like(mask, dtype=np.uint8)
+    tzone[0:int(h * 0.35), int(w * 0.20):int(w * 0.80)] = 1
+    tzone[int(h * 0.30):int(h * 0.65), int(w * 0.40):int(w * 0.60)] = 1
+    roi = (mask & tzone).astype(np.uint8)
+    if roi.sum() < 200:
+        return 0.0, 0
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    inv = 255 - gray
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    tophat = cv2.morphologyEx(inv, cv2.MORPH_TOPHAT, kernel)
+    # threshold + restrict to ROI
+    _, th = cv2.threshold(tophat, 22, 255, cv2.THRESH_BINARY)
+    th = (th > 0).astype(np.uint8) * roi
+    # connected components, count tiny blobs
+    num, _, stats, _ = cv2.connectedComponentsWithStats(th, connectivity=8)
+    count = 0
+    for i in range(1, num):
+        area = stats[i, cv2.CC_STAT_AREA]
+        if 1 <= area <= 8:  # small blackhead-sized
+            count += 1
+    # density score relative to ROI area
+    density = count / max(1.0, roi.sum() / 1000.0)
+    score = float(min(100.0, density * 18.0))
+    return round(score, 1), int(count)
+
+
 def _estimate_skin_age(concerns: Dict[str, float]) -> Dict[str, Any]:
     """Rough visual skin-age estimate. Not a chronological prediction —
-    a 'how old does the skin look' index based on wrinkles, dullness, evenness."""
+    a 'how old does the skin look' index based on wrinkles, dullness, evenness, dark circles."""
     w = concerns.get("wrinkles", 0)
     d = concerns.get("dullness", 0)
     e = concerns.get("evenness", 100)
     p = concerns.get("pigmentation", 0)
+    dc = concerns.get("dark_circles", 0)
     # base 22, add years for damage
-    base = 22 + (w * 0.35) + (d * 0.18) + ((100 - e) * 0.15) + (p * 0.12)
+    base = 22 + (w * 0.32) + (d * 0.16) + ((100 - e) * 0.13) + (p * 0.10) + (dc * 0.10)
     age = max(18, min(70, base))
     band = "youthful" if age < 28 else "balanced" if age < 38 else "mature" if age < 50 else "advanced"
     return {"estimate": int(round(age)), "band": band}
@@ -696,6 +767,12 @@ def _build_severity_alerts(concerns: Dict[str, float], lesions: int) -> List[Dic
     if concerns.get("wrinkles", 0) > 50:
         alerts.append({"level": "low", "concern": "wrinkles",
                        "message": "Visible texture lines — retinoids + SPF + sleep are the proven combo."})
+    if concerns.get("dark_circles", 0) > 55:
+        alerts.append({"level": "medium", "concern": "dark_circles",
+                       "message": "Pronounced under-eye darkness — improve sleep, hydration, and use a caffeine + vitamin K eye cream."})
+    if concerns.get("blackheads", 0) > 50:
+        alerts.append({"level": "low", "concern": "blackheads",
+                       "message": "Blackhead density is high in your T-zone — gentle BHA 2x/week + non-comedogenic SPF will help."})
     return alerts
 
 
@@ -703,15 +780,16 @@ def _ingredient_priority(concerns: Dict[str, float], skin_type_label: str) -> Li
     """Build a ranked list of ingredients to look for, with the reason."""
     catalog = {
         "Niacinamide 5–10%": {"helps": ["oiliness", "redness", "pores", "pigmentation"], "tier": 1},
-        "Salicylic Acid 2%": {"helps": ["acne", "pores", "oiliness"], "tier": 1},
-        "Vitamin C 10–20%": {"helps": ["pigmentation", "dullness", "evenness"], "tier": 1},
+        "Salicylic Acid 2%": {"helps": ["acne", "pores", "oiliness", "blackheads"], "tier": 1},
+        "Vitamin C 10–20%": {"helps": ["pigmentation", "dullness", "evenness", "dark_circles"], "tier": 1},
         "Hyaluronic Acid": {"helps": ["dryness", "hydration"], "tier": 1},
-        "Retinol / Retinal": {"helps": ["wrinkles", "pores", "pigmentation", "dullness"], "tier": 2},
+        "Retinol / Retinal": {"helps": ["wrinkles", "pores", "pigmentation", "dullness", "blackheads"], "tier": 2},
         "Azelaic Acid 10%": {"helps": ["redness", "acne", "pigmentation"], "tier": 2},
         "Centella Asiatica (Cica)": {"helps": ["redness", "dryness"], "tier": 2},
         "Ceramides + Cholesterol": {"helps": ["dryness", "redness", "hydration"], "tier": 1},
-        "Tranexamic Acid": {"helps": ["pigmentation", "evenness"], "tier": 2},
-        "SPF 50 (Broad spectrum)": {"helps": ["pigmentation", "wrinkles", "evenness", "redness"], "tier": 1},
+        "Tranexamic Acid": {"helps": ["pigmentation", "evenness", "dark_circles"], "tier": 2},
+        "Caffeine + Peptides (eye)": {"helps": ["dark_circles"], "tier": 1},
+        "SPF 50 (Broad spectrum)": {"helps": ["pigmentation", "wrinkles", "evenness", "redness", "dark_circles"], "tier": 1},
     }
     scored: List[Tuple[float, str, Dict[str, Any]]] = []
     for ing, info in catalog.items():
@@ -751,6 +829,8 @@ def analyze_image(pil_img: Image.Image) -> Dict[str, Any]:
     dullness = _score_dullness(rgb, mask)
     evenness = _score_evenness(rgb, mask)
     hydration = _score_hydration(rgb, mask, dryness)
+    dark_circles, dc_roi = _score_dark_circles(rgb, mask)
+    blackheads, blackhead_count = _score_blackheads(rgb, mask)
 
     concerns_raw = {
         "acne": acne,
@@ -761,6 +841,8 @@ def analyze_image(pil_img: Image.Image) -> Dict[str, Any]:
         "pores": pores,
         "wrinkles": wrinkles,
         "dullness": dullness,
+        "dark_circles": dark_circles,
+        "blackheads": blackheads,
         "hydration": hydration,   # higher = better
         "evenness": evenness,     # higher = better
     }
@@ -771,7 +853,7 @@ def analyze_image(pil_img: Image.Image) -> Dict[str, Any]:
     skin_type = _derive_skin_type(model_pred, oiliness, dryness)
 
     # Overall score: positive metrics minus negatives
-    negatives = (acne + pigmentation + redness + dryness + wrinkles + dullness) / 6.0
+    negatives = (acne + pigmentation + redness + dryness + wrinkles + dullness + dark_circles * 0.7 + blackheads * 0.5) / 7.2
     positives = (hydration + evenness) / 2.0
     overall = max(0.0, min(100.0, 65 + (positives - negatives) * 0.45))
 
@@ -1010,6 +1092,18 @@ _CONCERN_KB: Dict[str, Dict[str, Any]] = {
         "avoid": "unprotected sun exposure",
         "see_doc": "for in-clinic treatments if desired",
     },
+    "dark_circles": {
+        "causes": "genetics, thin under-eye skin, lack of sleep, dehydration, allergies, iron deficiency, sun damage",
+        "ingredients": ["caffeine 5%", "vitamin K", "peptides", "niacinamide", "vitamin C", "retinol (eye-formulated)", "SPF on the under-eye"],
+        "avoid": "rubbing your eyes, sleeping <6 hrs, salty late dinners, skipping SPF on the under-eye",
+        "see_doc": "if hereditary or vascular — a dermatologist can suggest fillers, PRP, or in-clinic peels",
+    },
+    "blackheads": {
+        "causes": "oxidized sebum trapped in open pores, common in T-zone (nose, forehead, chin)",
+        "ingredients": ["salicylic acid 2%", "retinoids", "clay masks 1–2x/week", "non-comedogenic SPF"],
+        "avoid": "pore strips and squeezing (damages pores and causes scarring), heavy occlusive oils on the T-zone",
+        "see_doc": "if you also have cystic acne or scarring, a dermatologist can prescribe stronger topical retinoids",
+    },
 }
 
 _GENERAL_TIPS = [
@@ -1031,9 +1125,40 @@ _GENERAL_TIPS = [
 ]
 
 
+def _scan_summary(last_analysis: Dict[str, Any] | None) -> str:
+    """Build a one-paragraph reference of the user's last scan, or empty string."""
+    if not last_analysis:
+        return ""
+    skin_type = (last_analysis.get("skin_type") or {}).get("label") or ""
+    overall = last_analysis.get("overall_score") or last_analysis.get("overallScore")
+    age = (last_analysis.get("skin_age") or last_analysis.get("skinAge") or {}).get("estimate")
+    concerns = last_analysis.get("concerns") or {}
+    top = sorted([(k, v) for k, v in concerns.items() if k not in ("hydration", "evenness") and isinstance(v, (int, float))],
+                 key=lambda x: -x[1])[:3]
+    bits = []
+    if skin_type:
+        bits.append(f"**{skin_type}** skin")
+    if overall:
+        bits.append(f"overall **{int(round(float(overall)))}/100**")
+    if age:
+        bits.append(f"skin-age ~**{int(age)}**")
+    head = ", ".join(bits) if bits else "your last scan"
+    if top:
+        top_str = ", ".join(f"{k.replace('_', ' ')} {int(round(v))}" for k, v in top)
+        return f"From your latest scan: {head}. Top concerns — {top_str}."
+    return f"From your latest scan: {head}."
+
+
 def _detect_intent(message: str) -> Tuple[str, List[str]]:
     m = message.lower()
     found = [c for c in _CONCERN_KB if c in m]
+    # also handle multi-word phrasings
+    if "dark circle" in m or "undereye" in m or "under eye" in m or "eye bag" in m:
+        if "dark_circles" not in found:
+            found = ["dark_circles"] + found
+    if "blackhead" in m:
+        if "blackheads" not in found:
+            found = ["blackheads"] + found
     # ingredient mentions
     ing_terms = ["retinol", "vitamin c", "niacinamide", "salicylic", "hyaluronic", "benzoyl",
                  "azelaic", "ceramide", "spf", "sunscreen", "aha", "bha", "tretinoin"]
@@ -1059,15 +1184,13 @@ def _detect_intent(message: str) -> Tuple[str, List[str]]:
 
 def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -> str:
     intent, hits = _detect_intent(message)
+    summary = _scan_summary(last_analysis)
     parts: List[str] = []
 
     if intent == "greeting":
-        parts.append("Hello! I'm your AI skincare assistant. ")
-        if last_analysis and last_analysis.get("skin_type"):
-            st = last_analysis["skin_type"].get("label", "")
-            parts.append(f"I see your last scan showed **{st}** skin. ")
-        parts.append("What would you like help with today — a specific concern, your routine, or product suggestions?")
-        return "".join(parts)
+        if summary:
+            return summary + "\n\nWhat would you like to focus on — a specific concern, an ingredient explained, your routine, or product picks?"
+        return "Hello! I'm your AI skincare assistant. Run a face scan first and I'll tailor everything to your skin. Or ask me about any concern, ingredient, or routine."
 
     if intent == "thanks":
         return "You're welcome. Stay consistent — skincare results show in 4–12 weeks. Ping me anytime."
@@ -1078,9 +1201,26 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
 
     if intent == "routine":
         st = (last_analysis or {}).get("skin_type", {}).get("label", "Normal")
-        parts.append(f"Here is a sensible routine for **{st}** skin:\n\n")
+        concerns = (last_analysis or {}).get("concerns", {})
+        top = sorted([(k, v) for k, v in concerns.items() if k not in ("hydration", "evenness")], key=lambda x: -x[1])[:2]
+        if summary:
+            parts.append(summary + "\n\n")
+        parts.append(f"Routine for **{st}** skin")
+        if top:
+            parts.append(f" focused on **{top[0][0].replace('_', ' ')}**" + (f" + **{top[1][0].replace('_', ' ')}**" if len(top) > 1 else ""))
+        parts.append(":\n\n")
         parts.append("**Morning**: gentle cleanser → vitamin C serum → light moisturizer → SPF 50.\n\n")
-        parts.append("**Evening**: gentle cleanser → treatment (retinol 2–3x/week or salicylic acid for acne) → moisturizer.\n\n")
+        # tailor evening to top concern
+        if top and top[0][0] in ("acne", "blackheads", "oiliness", "pores"):
+            parts.append("**Evening**: gentle cleanser → salicylic acid 2% (3x/week) → niacinamide → light moisturizer.\n\n")
+        elif top and top[0][0] in ("wrinkles", "pigmentation", "dullness"):
+            parts.append("**Evening**: gentle cleanser → retinol/retinal (start 2x/week) → ceramide moisturizer.\n\n")
+        elif top and top[0][0] == "dark_circles":
+            parts.append("**Evening**: gentle cleanser → caffeine + peptide eye cream → retinol on face (2x/week) → moisturizer.\n\n")
+        elif top and top[0][0] in ("dryness", "redness"):
+            parts.append("**Evening**: cream cleanser → hyaluronic acid on damp skin → ceramide + cica moisturizer (skip actives until barrier recovers).\n\n")
+        else:
+            parts.append("**Evening**: gentle cleanser → treatment (retinol 2–3x/week) → moisturizer.\n\n")
         parts.append("**Weekly**: gentle exfoliation 1–2x and a hydrating mask once.")
         return "".join(parts)
 
@@ -1090,13 +1230,15 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
         top = sorted([(k, v) for k, v in concerns.items() if k not in ("hydration", "evenness")],
                      key=lambda x: -x[1])[:3]
         if top:
-            parts.append("Based on your scan, look for products with these key ingredients:\n\n")
+            if summary:
+                parts.append(summary + "\n\n")
+            parts.append("Based on your scan, prioritize products with these key ingredients:\n\n")
             for k, v in top:
                 kb = _CONCERN_KB.get(k, {})
-                parts.append(f"- **For {k}** (score {v:.0f}): {', '.join(kb.get('ingredients', [])[:3])}\n")
+                parts.append(f"- **For {k.replace('_', ' ')}** (your score {v:.0f}/100): {', '.join(kb.get('ingredients', [])[:3])}\n")
         else:
-            parts.append("Some safe everyday picks: a gentle cleanser (CeraVe Hydrating / Cetaphil), a niacinamide 5% serum, a ceramide moisturizer, and SPF 50 (Beauty of Joseon, La Roche-Posay Anthelios).")
-        parts.append("\nI can recommend specific affordable & premium products in the Products section below.")
+            parts.append("Run a quick scan first and I'll match products to your real concerns. In the meantime, safe everyday picks: a gentle cleanser (CeraVe Hydrating / Cetaphil), niacinamide 5% serum, ceramide moisturizer, SPF 50 (Beauty of Joseon, La Roche-Posay Anthelios).")
+        parts.append("\nScroll to the **Products** section below for live picks tailored to your top concerns.")
         return "".join(parts)
 
     if intent == "ingredient":
@@ -1127,8 +1269,10 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
         score_note = ""
         if last_analysis and concern in last_analysis.get("concerns", {}):
             score_note = f" Your last scan rated this concern at **{last_analysis['concerns'][concern]:.0f}/100**."
+        elif summary:
+            score_note = " " + summary
         return (
-            f"**{concern.capitalize()}** — what we know:{score_note}\n\n"
+            f"**{concern.replace('_', ' ').capitalize()}** — what we know:{score_note}\n\n"
             f"**Likely causes**: {kb['causes']}.\n\n"
             f"**What helps**: look for {', '.join(kb['ingredients'])}.\n\n"
             f"**Avoid**: {kb['avoid']}.\n\n"
@@ -1143,9 +1287,12 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
                 "- **Stress**: cortisol drives oil and inflammation — even 10 min of breathing/walking helps.\n"
                 "- **SPF**: every single morning. This is the single biggest anti-aging move.")
 
-    return ("I can help with: a specific concern (acne, pigmentation, redness, dryness, oiliness, pores, "
-            "wrinkles, dullness), an ingredient question (retinol, vitamin C, niacinamide…), your routine, "
-            "or product recommendations. What would you like to dig into?")
+    fallback = ("I can help with: a specific concern (acne, pigmentation, redness, dryness, oiliness, pores, "
+                "wrinkles, dullness, dark circles, blackheads), an ingredient question (retinol, vitamin C, niacinamide…), "
+                "your routine, or product recommendations. What would you like to dig into?")
+    if summary:
+        return summary + "\n\n" + fallback
+    return fallback
 
 
 def _stream_text(text: str):

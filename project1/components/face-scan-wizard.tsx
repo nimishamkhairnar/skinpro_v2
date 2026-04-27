@@ -7,9 +7,8 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import {
   Camera, Upload, CheckCircle2, Loader2, RefreshCw, Sparkles, Activity, Sun, Droplets, Flame, Wind, Eye, Heart, Layers, Zap, ShieldCheck,
-  Image as ImageIcon, ScanFace, AlertTriangle, TrendingUp, Pill, MapPin, Share2, Download,
+  Image as ImageIcon, ScanFace, AlertTriangle, TrendingUp, Pill, MapPin, Share2, Download, Moon, Circle,
 } from "lucide-react"
-
 const ANGLES = [
   { id: "front", label: "Front", hint: "Look straight at the camera", emoji: "😊" },
   { id: "left", label: "Left side", hint: "Slowly turn your head right", emoji: "↩️" },
@@ -44,6 +43,8 @@ const CONCERN_META: Record<string, { icon: any; label: string; positive?: boolea
   pores: { icon: Eye, label: "Pores", color: "#64748b" },
   wrinkles: { icon: Layers, label: "Wrinkles", color: "#8b5cf6" },
   dullness: { icon: Zap, label: "Dullness", color: "#94a3b8" },
+  dark_circles: { icon: Moon, label: "Dark circles", color: "#6366f1" },
+  blackheads: { icon: Circle, label: "Blackheads", color: "#475569" },
   hydration: { icon: Heart, label: "Hydration", positive: true, color: "#10b981" },
   evenness: { icon: ShieldCheck, label: "Tone Evenness", positive: true, color: "#10b981" },
 }
@@ -175,36 +176,45 @@ export function FaceScanWizard() {
     const ctx = o.getContext("2d"); if (!ctx) return
     ctx.clearRect(0, 0, o.width, o.height)
     const W = o.width, H = o.height
-    const ringR = Math.min(W, H) * 0.42
     const cx = W / 2, cy = H / 2
-    ctx.lineWidth = 3
-    ctx.strokeStyle = m.centered ? "rgba(16,185,129,0.85)" : m.facePresent ? "rgba(245,158,11,0.85)" : "rgba(148,163,184,0.55)"
-    ctx.beginPath(); ctx.arc(cx, cy, ringR, 0, Math.PI * 2); ctx.stroke()
-    const arcStart = (t / 700) % (Math.PI * 2)
-    ctx.lineWidth = 5
-    ctx.strokeStyle = m.centered ? "#10b981" : "#3b82f6"
-    ctx.beginPath(); ctx.arc(cx, cy, ringR, arcStart, arcStart + Math.PI / 2.2); ctx.stroke()
-    ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1.2
-    for (let i = 0; i < 36; i++) {
-      const a = (Math.PI * 2 * i) / 36
-      const x1 = cx + Math.cos(a) * (ringR - 6), y1 = cy + Math.sin(a) * (ringR - 6)
-      const x2 = cx + Math.cos(a) * (ringR - 12), y2 = cy + Math.sin(a) * (ringR - 12)
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
-    }
-    ctx.setLineDash([6, 6]); ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,255,255,0.4)"
-    ctx.beginPath(); ctx.ellipse(cx, cy, ringR * 0.55, ringR * 0.78, 0, 0, Math.PI * 2); ctx.stroke()
+    const ovalRX = W * 0.28, ovalRY = H * 0.40
+
+    // Minimal face oval guide
+    ctx.lineWidth = 2
+    ctx.setLineDash([8, 8])
+    ctx.strokeStyle = m.centered ? "rgba(16,185,129,0.85)" : m.facePresent ? "rgba(245,158,11,0.85)" : "rgba(255,255,255,0.4)"
+    ctx.beginPath(); ctx.ellipse(cx, cy, ovalRX, ovalRY, 0, 0, Math.PI * 2); ctx.stroke()
     ctx.setLineDash([])
+
+    if (m.centered) {
+      // Soft scan sweep line
+      const sweepY = cy - ovalRY + ((t / 12) % (ovalRY * 2))
+      const grad = ctx.createLinearGradient(0, sweepY - 30, 0, sweepY + 30)
+      grad.addColorStop(0, "rgba(16,185,129,0)")
+      grad.addColorStop(0.5, "rgba(16,185,129,0.55)")
+      grad.addColorStop(1, "rgba(16,185,129,0)")
+      ctx.fillStyle = grad
+      ctx.beginPath(); ctx.ellipse(cx, sweepY, ovalRX, 6, 0, 0, Math.PI * 2); ctx.fill()
+
+      // Under-eye ROI hint (where dark circles are detected)
+      ctx.strokeStyle = "rgba(99,102,241,0.55)"
+      ctx.lineWidth = 1.5
+      ctx.setLineDash([3, 4])
+      const eyeY = cy - ovalRY * 0.15
+      const eyeH = ovalRY * 0.18
+      ctx.strokeRect(cx - ovalRX * 0.55, eyeY, ovalRX * 0.45, eyeH)
+      ctx.strokeRect(cx + ovalRX * 0.10, eyeY, ovalRX * 0.45, eyeH)
+      ctx.setLineDash([])
+    }
+
+    // Live spot markers (small, clean)
     for (const s of m.spots) {
       const sx = s.x * W, sy = s.y * H
-      const color = s.type === "acne" ? "rgba(239,68,68,0.85)" : s.type === "shine" ? "rgba(234,179,8,0.85)" : "rgba(168,85,247,0.85)"
-      ctx.strokeStyle = color; ctx.lineWidth = 2
-      const pulse = 1 + 0.25 * Math.sin(t / 250)
-      ctx.beginPath(); ctx.arc(sx, sy, s.r * pulse, 0, Math.PI * 2); ctx.stroke()
+      const color = s.type === "acne" ? "#ef4444" : s.type === "shine" ? "#eab308" : "#a855f7"
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5
+      const pulse = 1 + 0.2 * Math.sin(t / 280)
+      ctx.beginPath(); ctx.arc(sx, sy, 5 * pulse, 0, Math.PI * 2); ctx.stroke()
     }
-    ctx.font = "bold 13px system-ui, sans-serif"
-    ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(12, 12, 200, 26)
-    ctx.fillStyle = m.centered ? "#10b981" : m.facePresent ? "#f59e0b" : "#ffffff"
-    ctx.fillText(m.centered ? "✓ Hold steady…" : m.facePresent ? "Center your face" : "Position face in oval", 20, 30)
   }, [])
 
   const captureCurrent = useCallback(() => {
@@ -278,16 +288,14 @@ export function FaceScanWizard() {
 
   return (
     <section id="prediction" className="py-20 bg-gradient-to-b from-background via-muted/30 to-background">
-      <div className="container mx-auto max-w-6xl px-4">
+      <div className="container mx-auto max-w-5xl px-4">
         <div className="text-center mb-10">
           <Badge variant="secondary" className="mb-4">
-            <Sparkles className="w-3 h-3 mr-1" /> SkinInsight Pro v7.1 · Live Multi-angle Scan
+            <ScanFace className="w-3 h-3 mr-1" /> Live skin scan
           </Badge>
-          <h2 className="text-4xl md:text-5xl font-bold mb-3 bg-gradient-to-r from-blue-600 via-emerald-500 to-blue-600 bg-clip-text text-transparent">
-            Live Face Skin Analysis
-          </h2>
-          <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-            Real-time skin condition detection. Three angles auto-captured for the most accurate read.
+          <h2 className="text-3xl md:text-4xl font-bold mb-2">Scan your skin</h2>
+          <p className="text-muted-foreground max-w-xl mx-auto">
+            Three angles. Auto-captured when you hold steady. Spots, dark circles and shine are detected live.
           </p>
         </div>
 
@@ -331,11 +339,24 @@ export function FaceScanWizard() {
                     <canvas ref={analyzerRef} className="hidden" />
 
                     {stream && (
-                      <div className="absolute top-3 right-3 bg-black/70 backdrop-blur rounded-lg p-2 text-xs text-white space-y-1 min-w-[140px]">
-                        <div className="flex items-center justify-between"><span>Face</span><span className={live.facePresent ? "text-emerald-400" : "text-red-400"}>{live.facePresent ? "✓" : "—"}</span></div>
-                        <div className="flex items-center justify-between"><span>Centered</span><span className={live.centered ? "text-emerald-400" : "text-amber-400"}>{live.centered ? "✓" : "…"}</span></div>
-                        <div className="flex items-center justify-between"><span>Light</span><span>{Math.round(live.brightness * 100)}%</span></div>
-                        <div className="flex items-center justify-between"><span>Spots</span><span>{live.spots.length}</span></div>
+                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                        <div className={`px-3 py-1.5 rounded-full text-xs font-medium backdrop-blur ${
+                          live.centered ? "bg-emerald-500/90 text-white" :
+                          live.facePresent ? "bg-amber-500/90 text-white" :
+                          "bg-black/60 text-white"
+                        }`}>
+                          {live.centered ? "✓ Hold steady… capturing" : live.facePresent ? "Center your face" : "Looking for your face…"}
+                        </div>
+                        <div className="flex gap-1.5">
+                          {live.spots.length > 0 && (
+                            <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
+                              {live.spots.length} spot{live.spots.length !== 1 ? "s" : ""}
+                            </div>
+                          )}
+                          <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
+                            {Math.round(live.brightness * 100)}% light
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -367,9 +388,10 @@ export function FaceScanWizard() {
                   )}
 
                   <div className="flex flex-wrap gap-3 text-xs text-muted-foreground justify-center pt-2">
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Acne / inflamed</span>
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-yellow-500" /> Shine / oily</span>
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-purple-500" /> Dark spots</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-500" /> Acne</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-yellow-500" /> Shine</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-500" /> Dark spots</span>
+                    <span className="flex items-center gap-1"><span className="w-2 h-2 rounded border border-indigo-500 border-dashed" /> Eye ROI</span>
                   </div>
                 </TabsContent>
 

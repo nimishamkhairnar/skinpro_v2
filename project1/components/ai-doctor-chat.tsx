@@ -14,13 +14,35 @@ interface Msg {
   ts: number
 }
 
-const QUICK_PROMPTS = [
+const DEFAULT_PROMPTS = [
   "What helps with acne?",
   "Build me a routine",
   "Explain retinol",
   "Pigmentation tips",
   "Recommend products",
 ]
+
+const PRETTY: Record<string, string> = {
+  dark_circles: "dark circles",
+  blackheads: "blackheads",
+}
+const pretty = (c: string) => PRETTY[c] || c
+
+function quickPromptsFor(analysis: any): string[] {
+  if (!analysis?.concerns) return DEFAULT_PROMPTS
+  const top = Object.entries(analysis.concerns)
+    .filter(([k]) => k !== "hydration" && k !== "evenness")
+    .sort((a, b) => (b[1] as number) - (a[1] as number))
+    .slice(0, 3)
+    .map(([k]) => k as string)
+  const out: string[] = []
+  if (top[0]) out.push(`What's causing my ${pretty(top[0])}?`)
+  out.push("Build me a routine")
+  if (top[1]) out.push(`Best ingredients for ${pretty(top[1])}`)
+  out.push("Recommend products")
+  if (top[2]) out.push(`Tips for ${pretty(top[2])}`)
+  return out
+}
 
 export function AiDoctorChat() {
   const [open, setOpen] = useState(false)
@@ -66,17 +88,18 @@ export function AiDoctorChat() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: msg,
-          lastAnalysis: lastAnalysis
-            ? {
-                skin_type: lastAnalysis.skinType,
-                concerns: lastAnalysis.concerns,
-                overall_score: lastAnalysis.overallScore,
-              }
-            : null,
-          stream: true,
-        }),
+          body: JSON.stringify({
+            message: msg,
+            lastAnalysis: lastAnalysis
+              ? {
+                  skin_type: lastAnalysis.skinType,
+                  concerns: lastAnalysis.concerns,
+                  overall_score: lastAnalysis.overallScore,
+                  skin_age: lastAnalysis.skinAge,
+                }
+              : null,
+            stream: true,
+          }),
       })
       if (!res.body) throw new Error("no stream")
       const reader = res.body.getReader()
@@ -137,7 +160,8 @@ export function AiDoctorChat() {
               <div>
                 <div className="font-semibold text-sm">SkinInsight AI Doctor</div>
                 <div className="text-xs opacity-90 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" /> Online
+                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+                  {lastAnalysis ? "Reading your scan" : "Online"}
                 </div>
               </div>
             </div>
@@ -152,13 +176,23 @@ export function AiDoctorChat() {
                 <div className="text-center text-sm text-muted-foreground py-6">
                   <Sparkles className="w-6 h-6 mx-auto mb-2 text-primary" />
                   <div className="font-medium">Hi! I'm your AI skincare assistant.</div>
-                  <div className="text-xs mt-1">
-                    I can answer concerns, explain ingredients, and tailor advice to your last scan.
-                  </div>
-                  {lastAnalysis && (
-                    <Badge variant="secondary" className="mt-2">
-                      Context: {lastAnalysis.skinType?.label} skin · score {Math.round(lastAnalysis.overallScore)}
-                    </Badge>
+                  {lastAnalysis ? (
+                    <>
+                      <div className="text-xs mt-1">
+                        I'm reading your latest scan, so my advice is tailored to your skin.
+                      </div>
+                      <div className="mt-3 mx-auto max-w-[260px] rounded-lg border bg-muted/40 p-2.5 text-left">
+                        <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">From your scan</div>
+                        <div className="text-xs text-foreground">
+                          <span className="font-semibold">{lastAnalysis.skinType?.label}</span> skin · overall <span className="font-semibold">{Math.round(lastAnalysis.overallScore)}/100</span>
+                          {lastAnalysis.skinAge ? <> · age ~<span className="font-semibold">{lastAnalysis.skinAge.estimate}</span></> : null}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="text-xs mt-1">
+                      Run a face scan first and I'll personalize every answer to your skin.
+                    </div>
                   )}
                 </div>
               )}
@@ -181,7 +215,7 @@ export function AiDoctorChat() {
 
           {messages.length === 0 && (
             <div className="px-3 pb-2 flex flex-wrap gap-1.5">
-              {QUICK_PROMPTS.map((p) => (
+              {quickPromptsFor(lastAnalysis).map((p) => (
                 <button
                   key={p}
                   onClick={() => send(p)}
