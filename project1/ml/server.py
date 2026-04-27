@@ -76,7 +76,7 @@ SKIN_TYPE_LABELS_PATH = os.path.join(HERE, "skin_type_labels.txt")
 PORT = int(os.environ.get("PORT", "5001"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 
-VERSION = "6.0.0-skincare"
+VERSION = "7.0.0-skincare-pro"
 
 
 # ---------------------------------------------------------------------------
@@ -735,12 +735,419 @@ def analyze():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+# ---------------------------------------------------------------------------
+# v7: Multi-angle ensemble analysis  (front + left + right + extra)
+# ---------------------------------------------------------------------------
+def _ensemble_analyses(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Average several single-image analyses into a higher-confidence result."""
+    if not results:
+        return {}
+    n = len(results)
+    # Average concerns
+    concern_keys = list(results[0]["concerns"].keys())
+    avg_concerns = {k: round(sum(r["concerns"][k] for r in results) / n, 1) for k in concern_keys}
+    # Skin-type: average per-class scores
+    type_keys = list(results[0]["skin_type"]["scores"].keys())
+    avg_scores = {k: sum(r["skin_type"]["scores"].get(k, 0.0) for r in results) / n for k in type_keys}
+    top_label = max(avg_scores, key=avg_scores.get)
+    confidence = avg_scores[top_label]
+    # Agreement across angles boosts confidence
+    label_votes = [r["skin_type"]["label"].lower() for r in results]
+    agreement = label_votes.count(top_label) / n
+    boosted_conf = round(min(0.99, confidence * (0.7 + 0.3 * agreement)), 3)
+
+    avg_overall = round(sum(r["overall_score"] for r in results) / n, 1)
+    avg_lesions = int(round(sum(r["lesion_count"] for r in results) / n))
+    # Use the best heatmap (front view = first by convention)
+    primary = results[0]
+    return {
+        "version": VERSION,
+        "angles_analyzed": n,
+        "agreement": round(agreement, 2),
+        "validation": primary["validation"],
+        "skin_type": {
+            "label": top_label.capitalize(),
+            "confidence": boosted_conf,
+            "scores": {k: round(v, 3) for k, v in avg_scores.items()},
+            "agreement": round(agreement, 2),
+        },
+        "concerns": avg_concerns,
+        "lesion_count": avg_lesions,
+        "overall_score": avg_overall,
+        "heatmap": primary["heatmap"],
+        "heatmap_legend": primary["heatmap_legend"],
+        "recommendations": _build_recommendations(avg_concerns, top_label.capitalize()),
+        "routine": _build_routine(top_label.capitalize(), avg_concerns),
+        "diet": primary["diet"],
+        "lifestyle": primary["lifestyle"],
+        "per_angle": [
+            {
+                "label": r["skin_type"]["label"],
+                "confidence": r["skin_type"]["confidence"],
+                "overall": r["overall_score"],
+            }
+            for r in results
+        ],
+    }
+
+
+@app.route("/analyze_multi", methods=["POST"])
+def analyze_multi():
+    """Accept multiple images (form fields image, image_0, image_1, front, left, right, ...) and ensemble them."""
+    try:
+        files = []
+        for key in request.files:
+            files.extend(request.files.getlist(key))
+        if not files:
+            return jsonify({"success": False, "error": "no images provided"}), 400
+        results = []
+        for f in files[:6]:  # cap at 6 angles
+            try:
+                img = Image.open(f.stream)
+                img.load()
+                results.append(analyze_image(img))
+            except Exception as e:
+                print(f"[analyze_multi] skip image: {e}")
+        if not results:
+            return jsonify({"success": False, "error": "no valid images decoded"}), 400
+        ensembled = _ensemble_analyses(results)
+        return jsonify({"success": True, **ensembled})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+# ---------------------------------------------------------------------------
+# v7: AI Doctor chat (streaming, concern-aware, rule-based knowledge base)
+# ---------------------------------------------------------------------------
+_CONCERN_KB: Dict[str, Dict[str, Any]] = {
+    "acne": {
+        "causes": "excess sebum, clogged pores, P. acnes bacteria, hormones (androgens), stress, high-glycemic diet and dairy in some people",
+        "ingredients": ["salicylic acid 2%", "benzoyl peroxide 2.5–5%", "adapalene 0.1%", "niacinamide", "azelaic acid"],
+        "avoid": "heavy occlusive oils (coconut, cocoa butter), over-scrubbing, picking",
+        "see_doc": "if you have deep painful cystic nodules, scarring, or no improvement after 12 weeks of consistent OTC care",
+    },
+    "pigmentation": {
+        "causes": "post-inflammatory marks (after acne), sun exposure, hormonal melasma, friction",
+        "ingredients": ["vitamin C 10–20%", "niacinamide 5%", "alpha arbutin", "tranexamic acid", "azelaic acid 10%", "retinoids at night"],
+        "avoid": "sun exposure without SPF 50+, picking, harsh exfoliation that causes inflammation",
+        "see_doc": "for stubborn melasma — a dermatologist can prescribe hydroquinone or in-clinic peels",
+    },
+    "redness": {
+        "causes": "compromised barrier, rosacea, allergic/irritant contact reaction, over-exfoliation, heat",
+        "ingredients": ["centella asiatica (cica)", "azelaic acid 10%", "niacinamide", "ceramides", "panthenol"],
+        "avoid": "alcohol-based toners, fragrance, physical scrubs, very hot water",
+        "see_doc": "if redness is persistent with visible blood vessels or flares with triggers — likely rosacea, treatable",
+    },
+    "oiliness": {
+        "causes": "genetics, androgens, humidity, over-stripping (rebound oil)",
+        "ingredients": ["niacinamide 5–10%", "salicylic acid 2%", "zinc PCA", "lightweight gel moisturizer", "clay masks 1–2x/week"],
+        "avoid": "skipping moisturizer (rebound oil), heavy creams, alcohol-based mattifiers daily",
+        "see_doc": "if combined with severe acne or sudden hair loss / cycle changes — could be hormonal",
+    },
+    "dryness": {
+        "causes": "barrier damage, low humidity, hot showers, harsh cleansers, age, retinoid overuse",
+        "ingredients": ["hyaluronic acid", "glycerin", "ceramides", "squalane", "shea butter", "panthenol"],
+        "avoid": "foaming sulfate cleansers, alcohol toners, exfoliating acids more than 1–2x/week",
+        "see_doc": "if dryness is cracked / bleeding / with itching — could be eczema or psoriasis",
+    },
+    "pores": {
+        "causes": "genetics + sebum + dead skin buildup; pores cannot truly shrink, but can look smaller",
+        "ingredients": ["salicylic acid 2%", "retinoids", "niacinamide", "AHA (glycolic 5–10%)"],
+        "avoid": "pore strips (damage), squeezing",
+        "see_doc": "for in-clinic options like microneedling if cosmetically bothersome",
+    },
+    "wrinkles": {
+        "causes": "UV damage, collagen loss with age, smoking, repeated facial expressions",
+        "ingredients": ["retinol / retinal", "peptides", "vitamin C", "niacinamide", "SPF 50 daily"],
+        "avoid": "sun without SPF, smoking, harsh tugging",
+        "see_doc": "for medical-grade tretinoin or in-clinic options (lasers, microneedling, botox) if desired",
+    },
+    "dullness": {
+        "causes": "dead skin buildup, dehydration, poor sleep, low antioxidant intake",
+        "ingredients": ["vitamin C", "AHA (lactic / glycolic)", "exfoliating toner 1–2x/week", "niacinamide"],
+        "avoid": "over-exfoliation (causes more dullness from barrier damage)",
+        "see_doc": "rarely needed; usually fixed with consistent routine + sleep + water",
+    },
+    "hydration": {
+        "causes": "low hydration shows as tightness, fine surface lines, flakiness",
+        "ingredients": ["hyaluronic acid serum on damp skin", "glycerin", "panthenol", "occlusive moisturizer at night"],
+        "avoid": "applying HA to dry skin in dry climate (can pull moisture out)",
+        "see_doc": "not usually — drink water and seal moisture",
+    },
+    "evenness": {
+        "causes": "uneven tone from sun, PIH, vascular redness, texture",
+        "ingredients": ["vitamin C", "niacinamide", "azelaic acid", "consistent SPF"],
+        "avoid": "unprotected sun exposure",
+        "see_doc": "for in-clinic treatments if desired",
+    },
+}
+
+_GENERAL_TIPS = [
+    "Drink at least 2.5 L of water daily; dehydrated skin looks dull and shows fine lines faster.",
+    "Sleep 7–8 hours; collagen rebuilds during deep sleep.",
+    "SPF 50 every morning, even indoors near windows. UVA passes through glass.",
+    "Change pillowcases twice a week to reduce acne breakouts.",
+    "Cleanse only twice a day — over-cleansing strips your barrier.",
+    "Moisturize on damp skin to lock in hydration.",
+    "Introduce one new active at a time, wait 2–3 weeks before adding another.",
+    "Patch test new products on your jawline for 3 nights.",
+    "Limit dairy and high-sugar foods if acne-prone — research shows correlation.",
+    "Eat omega-3 (walnuts, flax, fatty fish) for skin barrier health.",
+    "Manage stress — cortisol drives oil production and inflammation.",
+    "Don't skip moisturizer if oily — dehydration triggers more oil.",
+    "Use lukewarm water, never hot — heat damages the barrier.",
+    "Retinol/retinal at night only, with SPF strictly the next day.",
+    "Vitamin C in the morning enhances SPF protection.",
+]
+
+
+def _detect_intent(message: str) -> Tuple[str, List[str]]:
+    m = message.lower()
+    found = [c for c in _CONCERN_KB if c in m]
+    # ingredient mentions
+    ing_terms = ["retinol", "vitamin c", "niacinamide", "salicylic", "hyaluronic", "benzoyl",
+                 "azelaic", "ceramide", "spf", "sunscreen", "aha", "bha", "tretinoin"]
+    found_ing = [t for t in ing_terms if t in m]
+    if any(w in m for w in ["emergency", "bleeding", "severe pain", "swelling face"]):
+        return "emergency", found
+    if any(w in m for w in ["routine", "schedule", "morning", "night", "evening"]):
+        return "routine", found
+    if any(w in m for w in ["product", "recommend", "buy", "brand"]):
+        return "products", found
+    if found_ing:
+        return "ingredient", found_ing
+    if found:
+        return "concern", found
+    if any(w in m for w in ["hi", "hello", "hey", "namaste"]):
+        return "greeting", []
+    if any(w in m for w in ["thanks", "thank you", "thx"]):
+        return "thanks", []
+    if any(w in m for w in ["water", "diet", "food", "sleep", "stress"]):
+        return "lifestyle", []
+    return "general", []
+
+
+def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -> str:
+    intent, hits = _detect_intent(message)
+    parts: List[str] = []
+
+    if intent == "greeting":
+        parts.append("Hello! I'm your AI skincare assistant. ")
+        if last_analysis and last_analysis.get("skin_type"):
+            st = last_analysis["skin_type"].get("label", "")
+            parts.append(f"I see your last scan showed **{st}** skin. ")
+        parts.append("What would you like help with today — a specific concern, your routine, or product suggestions?")
+        return "".join(parts)
+
+    if intent == "thanks":
+        return "You're welcome. Stay consistent — skincare results show in 4–12 weeks. Ping me anytime."
+
+    if intent == "emergency":
+        return ("If you're seeing facial swelling, bleeding, or severe pain, please contact a real doctor or "
+                "emergency services immediately — I'm an AI assistant and can't replace urgent medical care.")
+
+    if intent == "routine":
+        st = (last_analysis or {}).get("skin_type", {}).get("label", "Normal")
+        parts.append(f"Here is a sensible routine for **{st}** skin:\n\n")
+        parts.append("**Morning**: gentle cleanser → vitamin C serum → light moisturizer → SPF 50.\n\n")
+        parts.append("**Evening**: gentle cleanser → treatment (retinol 2–3x/week or salicylic acid for acne) → moisturizer.\n\n")
+        parts.append("**Weekly**: gentle exfoliation 1–2x and a hydrating mask once.")
+        return "".join(parts)
+
+    if intent == "products":
+        # Pull from analysis if available
+        concerns = (last_analysis or {}).get("concerns", {})
+        top = sorted([(k, v) for k, v in concerns.items() if k not in ("hydration", "evenness")],
+                     key=lambda x: -x[1])[:3]
+        if top:
+            parts.append("Based on your scan, look for products with these key ingredients:\n\n")
+            for k, v in top:
+                kb = _CONCERN_KB.get(k, {})
+                parts.append(f"- **For {k}** (score {v:.0f}): {', '.join(kb.get('ingredients', [])[:3])}\n")
+        else:
+            parts.append("Some safe everyday picks: a gentle cleanser (CeraVe Hydrating / Cetaphil), a niacinamide 5% serum, a ceramide moisturizer, and SPF 50 (Beauty of Joseon, La Roche-Posay Anthelios).")
+        parts.append("\nI can recommend specific affordable & premium products in the Products section below.")
+        return "".join(parts)
+
+    if intent == "ingredient":
+        ing = hits[0]
+        tips = {
+            "retinol": "Retinol boosts cell turnover and collagen. Start 2x/week, pea-size on dry skin at night, always SPF next day. Expect 'purging' weeks 2–6.",
+            "vitamin c": "Vitamin C (L-ascorbic acid 10–20%) brightens and protects from oxidative stress. Use AM under SPF. Store in dark, cool place.",
+            "niacinamide": "Niacinamide 5% reduces oil, redness, and pigmentation. Works with almost everything. Twice daily is fine.",
+            "salicylic": "Salicylic acid 2% is oil-soluble — great for blackheads and oily acne. Don't combine with retinol same night.",
+            "hyaluronic": "Hyaluronic acid pulls water into skin. Apply to damp skin, then seal with moisturizer. In dry climates, always seal.",
+            "benzoyl": "Benzoyl peroxide kills acne bacteria. Start 2.5%. Bleaches fabric. Don't combine with retinol same time.",
+            "azelaic": "Azelaic acid 10% (15–20% Rx) treats redness, rosacea, acne, and pigmentation. Very gentle. Can use AM/PM.",
+            "ceramide": "Ceramides repair the skin barrier. Look for moisturizers with ceramides + cholesterol + fatty acids.",
+            "spf": "SPF 50 broad-spectrum, two finger lengths for face+neck, reapply every 2 hours outdoors.",
+            "sunscreen": "SPF 50 broad-spectrum daily — non-negotiable for preventing aging and pigmentation.",
+            "aha": "AHA (glycolic, lactic) chemically exfoliates surface. 1–2 nights/week. Always SPF.",
+            "bha": "BHA = salicylic acid. Oil-soluble, gets into pores. 2x/week to start.",
+            "tretinoin": "Tretinoin is prescription. Stronger than retinol — see a dermatologist. Start 2x/week, buffer with moisturizer.",
+        }
+        for k, v in tips.items():
+            if k in ing:
+                return v
+        return "I'd be happy to explain — could you ask about a specific ingredient like retinol, vitamin C, niacinamide, salicylic acid, or SPF?"
+
+    if intent == "concern":
+        concern = hits[0]
+        kb = _CONCERN_KB[concern]
+        score_note = ""
+        if last_analysis and concern in last_analysis.get("concerns", {}):
+            score_note = f" Your last scan rated this concern at **{last_analysis['concerns'][concern]:.0f}/100**."
+        return (
+            f"**{concern.capitalize()}** — what we know:{score_note}\n\n"
+            f"**Likely causes**: {kb['causes']}.\n\n"
+            f"**What helps**: look for {', '.join(kb['ingredients'])}.\n\n"
+            f"**Avoid**: {kb['avoid']}.\n\n"
+            f"**When to see a dermatologist**: {kb['see_doc']}."
+        )
+
+    if intent == "lifestyle":
+        return ("Lifestyle moves that genuinely help skin:\n\n"
+                "- **Water**: 2.5–3 L/day; track it in the daily tracker below.\n"
+                "- **Sleep**: 7–8 hours; collagen rebuilds in deep sleep.\n"
+                "- **Diet**: more omega-3 (walnuts, flax, salmon), antioxidants (berries, leafy greens), less added sugar and dairy if acne-prone.\n"
+                "- **Stress**: cortisol drives oil and inflammation — even 10 min of breathing/walking helps.\n"
+                "- **SPF**: every single morning. This is the single biggest anti-aging move.")
+
+    return ("I can help with: a specific concern (acne, pigmentation, redness, dryness, oiliness, pores, "
+            "wrinkles, dullness), an ingredient question (retinol, vitamin C, niacinamide…), your routine, "
+            "or product recommendations. What would you like to dig into?")
+
+
+def _stream_text(text: str):
+    """Yield SSE chunks word-by-word for a typing-like effect."""
+    import json as _json
+    words = text.split(" ")
+    for i, w in enumerate(words):
+        chunk = w + (" " if i < len(words) - 1 else "")
+        yield f"data: {_json.dumps({'delta': chunk})}\n\n"
+        time.sleep(0.018)
+    yield f"data: {{\"done\": true}}\n\n"
+
+
+@app.route("/chat", methods=["POST", "OPTIONS"])
+def chat():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    try:
+        body = request.get_json(silent=True) or {}
+        message = (body.get("message") or "").strip()
+        last_analysis = body.get("last_analysis") or None
+        stream = bool(body.get("stream", True))
+        if not message:
+            return jsonify({"success": False, "error": "empty message"}), 400
+        reply = _generate_doctor_reply(message, last_analysis)
+        if not stream:
+            return jsonify({"success": True, "reply": reply})
+        from flask import Response
+        return Response(_stream_text(reply), mimetype="text/event-stream",
+                        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+# ---------------------------------------------------------------------------
+# v7: Product catalog (curated, concern-tagged)
+# ---------------------------------------------------------------------------
+_PRODUCT_CATALOG: List[Dict[str, Any]] = [
+    {"name": "CeraVe Foaming Facial Cleanser", "brand": "CeraVe", "price": "₹699", "tier": "drugstore",
+     "concerns": ["oiliness", "acne"], "key_ingredients": ["niacinamide", "ceramides"],
+     "url": "https://www.cerave.com/skincare/cleansers/foaming-facial-cleanser"},
+    {"name": "Cetaphil Gentle Skin Cleanser", "brand": "Cetaphil", "price": "₹449", "tier": "drugstore",
+     "concerns": ["dryness", "redness"], "key_ingredients": ["panthenol", "glycerin"],
+     "url": "https://www.cetaphil.com"},
+    {"name": "The Ordinary Niacinamide 10% + Zinc 1%", "brand": "The Ordinary", "price": "₹650", "tier": "affordable",
+     "concerns": ["oiliness", "pores", "acne", "redness"], "key_ingredients": ["niacinamide", "zinc"],
+     "url": "https://theordinary.com"},
+    {"name": "Minimalist Vitamin C 10%", "brand": "Minimalist", "price": "₹699", "tier": "affordable",
+     "concerns": ["pigmentation", "dullness", "evenness"], "key_ingredients": ["vitamin c", "ferulic acid"],
+     "url": "https://beminimalist.co"},
+    {"name": "Paula's Choice 2% BHA Liquid Exfoliant", "brand": "Paula's Choice", "price": "₹2,650", "tier": "premium",
+     "concerns": ["acne", "pores", "blackheads"], "key_ingredients": ["salicylic acid 2%"],
+     "url": "https://www.paulaschoice.com"},
+    {"name": "La Roche-Posay Effaclar Duo+", "brand": "La Roche-Posay", "price": "₹1,890", "tier": "premium",
+     "concerns": ["acne", "pigmentation"], "key_ingredients": ["niacinamide", "salicylic acid", "lha"],
+     "url": "https://www.laroche-posay.us"},
+    {"name": "Beauty of Joseon Relief Sun SPF 50+", "brand": "Beauty of Joseon", "price": "₹1,200", "tier": "affordable",
+     "concerns": ["wrinkles", "pigmentation", "evenness"], "key_ingredients": ["spf 50", "rice extract"],
+     "url": "https://beautyofjoseon.com"},
+    {"name": "La Roche-Posay Anthelios Ultra Light SPF 60", "brand": "La Roche-Posay", "price": "₹1,950", "tier": "premium",
+     "concerns": ["wrinkles", "pigmentation", "evenness"], "key_ingredients": ["spf 60"],
+     "url": "https://www.laroche-posay.us"},
+    {"name": "Differin (Adapalene 0.1%) Gel", "brand": "Differin", "price": "₹950", "tier": "drugstore",
+     "concerns": ["acne", "pores", "wrinkles"], "key_ingredients": ["adapalene 0.1%"],
+     "url": "https://www.differin.com"},
+    {"name": "The Inkey List Hyaluronic Acid Serum", "brand": "The Inkey List", "price": "₹790", "tier": "affordable",
+     "concerns": ["dryness", "hydration"], "key_ingredients": ["hyaluronic acid", "matrixyl"],
+     "url": "https://theinkeylist.com"},
+    {"name": "CeraVe Moisturizing Cream", "brand": "CeraVe", "price": "₹1,150", "tier": "drugstore",
+     "concerns": ["dryness", "hydration", "redness"], "key_ingredients": ["ceramides", "hyaluronic acid"],
+     "url": "https://www.cerave.com"},
+    {"name": "The Ordinary Granactive Retinoid 2% Emulsion", "brand": "The Ordinary", "price": "₹1,200", "tier": "affordable",
+     "concerns": ["wrinkles", "pigmentation", "pores"], "key_ingredients": ["retinoid"],
+     "url": "https://theordinary.com"},
+    {"name": "Plum Green Tea Pore Cleansing Face Wash", "brand": "Plum", "price": "₹345", "tier": "drugstore",
+     "concerns": ["oiliness", "acne", "pores"], "key_ingredients": ["green tea", "salicylic acid"],
+     "url": "https://plumgoodness.com"},
+    {"name": "Dot & Key Cica Calming Moisturizer", "brand": "Dot & Key", "price": "₹495", "tier": "affordable",
+     "concerns": ["redness", "dryness"], "key_ingredients": ["centella asiatica", "ceramides"],
+     "url": "https://dotandkey.com"},
+    {"name": "Minimalist Tranexamic 03%", "brand": "Minimalist", "price": "₹599", "tier": "affordable",
+     "concerns": ["pigmentation", "evenness"], "key_ingredients": ["tranexamic acid", "niacinamide"],
+     "url": "https://beminimalist.co"},
+]
+
+
+@app.route("/products", methods=["GET"])
+def products():
+    raw = request.args.get("concerns", "").lower()
+    requested = [c.strip() for c in raw.split(",") if c.strip()]
+    tier_filter = request.args.get("tier")  # drugstore | affordable | premium
+    if not requested:
+        items = _PRODUCT_CATALOG
+    else:
+        scored = []
+        for p in _PRODUCT_CATALOG:
+            score = sum(1 for c in p["concerns"] if c in requested)
+            if score > 0:
+                scored.append((score, p))
+        scored.sort(key=lambda x: -x[0])
+        items = [p for _, p in scored]
+    if tier_filter:
+        items = [p for p in items if p["tier"] == tier_filter]
+    return jsonify({"success": True, "count": len(items), "items": items[:24]})
+
+
+# ---------------------------------------------------------------------------
+# v7: Live tips
+# ---------------------------------------------------------------------------
+@app.route("/tips", methods=["GET"])
+def tips():
+    import random as _random
+    n = max(1, min(20, int(request.args.get("n", 6))))
+    return jsonify({"success": True, "tips": _random.sample(_GENERAL_TIPS, min(n, len(_GENERAL_TIPS)))})
+
+
 @app.route("/", methods=["GET"])
 def index():
     return jsonify({
         "service": "SkinInsight Pro ML server",
         "version": VERSION,
-        "endpoints": ["/health", "/analyze (POST)", "/predict (POST, alias)"],
+        "endpoints": [
+            "/health",
+            "/analyze (POST)",
+            "/predict (POST, alias)",
+            "/analyze_multi (POST, multi-angle)",
+            "/chat (POST, streaming)",
+            "/products (GET)",
+            "/tips (GET)",
+        ],
     })
 
 

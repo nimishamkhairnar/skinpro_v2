@@ -1,0 +1,221 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Textarea } from "@/components/ui/textarea"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { MessageCircle, X, Send, Stethoscope, Loader2, Sparkles } from "lucide-react"
+
+interface Msg {
+  role: "user" | "assistant"
+  text: string
+  ts: number
+}
+
+const QUICK_PROMPTS = [
+  "What helps with acne?",
+  "Build me a routine",
+  "Explain retinol",
+  "Pigmentation tips",
+  "Recommend products",
+]
+
+export function AiDoctorChat() {
+  const [open, setOpen] = useState(false)
+  const [messages, setMessages] = useState<Msg[]>([])
+  const [input, setInput] = useState("")
+  const [streaming, setStreaming] = useState(false)
+  const [lastAnalysis, setLastAnalysis] = useState<any>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  // Hydrate persisted state
+  useEffect(() => {
+    try {
+      const m = localStorage.getItem("skinpro:chat")
+      if (m) setMessages(JSON.parse(m))
+      const a = localStorage.getItem("skinpro:lastAnalysis")
+      if (a) setLastAnalysis(JSON.parse(a))
+    } catch {}
+    const handler = (e: any) => {
+      const detail = e.detail
+      if (detail) {
+        setLastAnalysis(detail)
+        try { localStorage.setItem("skinpro:lastAnalysis", JSON.stringify(detail)) } catch {}
+      }
+    }
+    window.addEventListener("skinpro:analysis", handler as any)
+    return () => window.removeEventListener("skinpro:analysis", handler as any)
+  }, [])
+
+  useEffect(() => {
+    try { localStorage.setItem("skinpro:chat", JSON.stringify(messages.slice(-30))) } catch {}
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+  }, [messages])
+
+  const send = async (text?: string) => {
+    const msg = (text ?? input).trim()
+    if (!msg || streaming) return
+    setInput("")
+    const userMsg: Msg = { role: "user", text: msg, ts: Date.now() }
+    setMessages((m) => [...m, userMsg, { role: "assistant", text: "", ts: Date.now() }])
+    setStreaming(true)
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: msg,
+          lastAnalysis: lastAnalysis
+            ? {
+                skin_type: lastAnalysis.skinType,
+                concerns: lastAnalysis.concerns,
+                overall_score: lastAnalysis.overallScore,
+              }
+            : null,
+          stream: true,
+        }),
+      })
+      if (!res.body) throw new Error("no stream")
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ""
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split("\n\n")
+        buffer = lines.pop() || ""
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue
+          const payload = line.slice(5).trim()
+          if (!payload) continue
+          try {
+            const obj = JSON.parse(payload)
+            if (obj.delta) {
+              setMessages((m) => {
+                const next = [...m]
+                next[next.length - 1] = { ...next[next.length - 1], text: next[next.length - 1].text + obj.delta }
+                return next
+              })
+            }
+          } catch {}
+        }
+      }
+    } catch (err: any) {
+      setMessages((m) => {
+        const next = [...m]
+        next[next.length - 1] = { role: "assistant", text: "Sorry, I couldn't reach the assistant. Please try again.", ts: Date.now() }
+        return next
+      })
+    } finally {
+      setStreaming(false)
+    }
+  }
+
+  return (
+    <>
+      {!open && (
+        <button
+          onClick={() => setOpen(true)}
+          className="fixed bottom-6 right-6 z-50 rounded-full shadow-2xl bg-gradient-to-br from-blue-600 to-emerald-500 text-white px-5 py-3 flex items-center gap-2 hover:scale-105 transition"
+        >
+          <Stethoscope className="w-5 h-5" />
+          <span className="font-semibold">Ask AI Doctor</span>
+        </button>
+      )}
+
+      {open && (
+        <Card className="fixed bottom-6 right-6 z-50 w-[380px] max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100vh-3rem)] flex flex-col shadow-2xl border-2">
+          <div className="flex items-center justify-between p-4 border-b bg-gradient-to-r from-blue-600 to-emerald-500 text-white rounded-t-xl">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center">
+                <Stethoscope className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="font-semibold text-sm">SkinInsight AI Doctor</div>
+                <div className="text-xs opacity-90 flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" /> Online
+                </div>
+              </div>
+            </div>
+            <button onClick={() => setOpen(false)} className="p-1 hover:bg-white/20 rounded">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <ScrollArea className="flex-1 p-4">
+            <div ref={scrollRef} className="space-y-3">
+              {messages.length === 0 && (
+                <div className="text-center text-sm text-muted-foreground py-6">
+                  <Sparkles className="w-6 h-6 mx-auto mb-2 text-primary" />
+                  <div className="font-medium">Hi! I'm your AI skincare assistant.</div>
+                  <div className="text-xs mt-1">
+                    I can answer concerns, explain ingredients, and tailor advice to your last scan.
+                  </div>
+                  {lastAnalysis && (
+                    <Badge variant="secondary" className="mt-2">
+                      Context: {lastAnalysis.skinType?.label} skin · score {Math.round(lastAnalysis.overallScore)}
+                    </Badge>
+                  )}
+                </div>
+              )}
+
+              {messages.map((m, i) => (
+                <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                  <div
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
+                      m.role === "user"
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-foreground"
+                    }`}
+                  >
+                    {m.text || (streaming && i === messages.length - 1 ? <Loader2 className="w-4 h-4 animate-spin" /> : null)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </ScrollArea>
+
+          {messages.length === 0 && (
+            <div className="px-3 pb-2 flex flex-wrap gap-1.5">
+              {QUICK_PROMPTS.map((p) => (
+                <button
+                  key={p}
+                  onClick={() => send(p)}
+                  className="text-xs px-2.5 py-1 rounded-full border hover:bg-muted transition"
+                >
+                  {p}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="p-3 border-t flex gap-2">
+            <Textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault()
+                  send()
+                }
+              }}
+              placeholder="Ask about your skin…"
+              className="min-h-[44px] max-h-[100px] resize-none text-sm"
+              rows={1}
+            />
+            <Button size="icon" onClick={() => send()} disabled={!input.trim() || streaming}>
+              {streaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            </Button>
+          </div>
+          <div className="px-3 pb-2 text-[10px] text-muted-foreground text-center">
+            AI assistant · not a substitute for a dermatologist
+          </div>
+        </Card>
+      )}
+    </>
+  )
+}
