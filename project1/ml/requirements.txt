@@ -1,11 +1,8 @@
-numpy>=1.23
+﻿numpy>=1.23
 pillow>=10.0
 flask>=3.0
 flask-cors>=4.0
-# TFLite skin type model (legacy backup)
-tensorflow>=2.13; python_version < "3.13"
-# v4: HuggingFace pretrained skin disease classifier + Grad-CAM
-# CPU-only PyTorch (smaller wheel for cloud deploy)
+# v4: HuggingFace pretrained skin disease classifier + Grad-CAM (CPU-only PyTorch)
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch>=2.1
 transformers>=4.40
