@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useState, useEffect } from "react"
-import { Menu, X, LogIn, LogOut, Shield, User } from "lucide-react"
+import { Menu, X, LogIn, LogOut, Shield, User, UserPlus, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { useAuth } from "@/components/auth-provider"
@@ -13,6 +13,7 @@ const navLinks = [
   { href: "#tracker", label: "Routine" },
   { href: "#products", label: "Products" },
   { href: "#calendar", label: "Progress" },
+  { href: "/pricing", label: "Pricing" },
 ]
 
 export function Navbar() {
@@ -73,6 +74,11 @@ export function Navbar() {
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/50 border border-border/50">
                   <User className="w-3.5 h-3.5 text-muted-foreground" />
                   <span className="text-sm text-muted-foreground max-w-[120px] truncate">{user.name}</span>
+                  {(user as any).plan && (user as any).plan !== "free" && (
+                    <span className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${(user as any).plan === "premium" ? "bg-amber-500/20 text-amber-600" : "bg-primary/20 text-primary"}`}>
+                      {(user as any).plan}
+                    </span>
+                  )}
                 </div>
                 <Button variant="ghost" size="sm" onClick={handleLogout} className="gap-1.5 rounded-xl h-9 text-muted-foreground hover:text-foreground">
                   <LogOut className="w-3.5 h-3.5" />
@@ -80,12 +86,20 @@ export function Navbar() {
                 </Button>
               </>
             ) : (
-              <Button variant="outline" size="sm" asChild className="gap-1.5 rounded-xl h-9 border-border/50">
-                <Link href="/login">
-                  <LogIn className="w-3.5 h-3.5" />
-                  Sign In
-                </Link>
-              </Button>
+              <>
+                <Button variant="outline" size="sm" asChild className="gap-1.5 rounded-xl h-9 border-border/50">
+                  <Link href="/login">
+                    <LogIn className="w-3.5 h-3.5" />
+                    Sign In
+                  </Link>
+                </Button>
+                <Button variant="ghost" size="sm" asChild className="gap-1.5 rounded-xl h-9">
+                  <Link href="/signup">
+                    <UserPlus className="w-3.5 h-3.5" />
+                    Sign up
+                  </Link>
+                </Button>
+              </>
             )}
             <Button asChild size="sm" className="rounded-xl h-9 shadow-md shadow-primary/20 font-semibold animate-pulse-glow">
               <Link href="#prediction">Start Scan</Link>
@@ -140,12 +154,20 @@ export function Navbar() {
                   </Button>
                 </>
               ) : (
-                <Button variant="outline" asChild className="w-full gap-2 rounded-xl h-11">
-                  <Link href="/login" onClick={() => setIsOpen(false)}>
-                    <LogIn className="w-4 h-4" />
-                    Sign In
-                  </Link>
-                </Button>
+                <>
+                  <Button variant="outline" asChild className="w-full gap-2 rounded-xl h-11">
+                    <Link href="/login" onClick={() => setIsOpen(false)}>
+                      <LogIn className="w-4 h-4" />
+                      Sign In
+                    </Link>
+                  </Button>
+                  <Button variant="ghost" asChild className="w-full gap-2 rounded-xl h-11">
+                    <Link href="/signup" onClick={() => setIsOpen(false)}>
+                      <UserPlus className="w-4 h-4" />
+                      Create account
+                    </Link>
+                  </Button>
+                </>
               )}
             </div>
           </div>

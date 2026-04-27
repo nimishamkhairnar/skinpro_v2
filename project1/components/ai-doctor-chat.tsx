@@ -151,8 +151,14 @@ export function AiDoctorChat() {
       )}
 
       {open && (
-        <Card className="fixed bottom-6 right-6 z-50 w-[380px] max-w-[calc(100vw-2rem)] h-[560px] max-h-[calc(100vh-3rem)] flex flex-col shadow-2xl border-2">
-          <div className="flex items-center justify-between p-4 border-b bg-gradient-to-r from-blue-600 to-emerald-500 text-white rounded-t-xl">
+        <Card
+          className="fixed z-50 flex flex-col shadow-2xl border-2 overflow-hidden bg-card
+                     inset-x-2 bottom-2 top-2 rounded-2xl
+                     sm:inset-auto sm:bottom-6 sm:right-6 sm:top-auto sm:left-auto
+                     sm:w-[380px] sm:h-[600px] sm:max-h-[calc(100vh-3rem)] sm:rounded-xl"
+          style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+        >
+          <div className="flex items-center justify-between p-3 sm:p-4 border-b bg-gradient-to-r from-blue-600 to-emerald-500 text-white shrink-0">
             <div className="flex items-center gap-2">
               <div className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center">
                 <Stethoscope className="w-5 h-5" />
@@ -170,7 +176,7 @@ export function AiDoctorChat() {
             </button>
           </div>
 
-          <ScrollArea className="flex-1 p-4">
+          <ScrollArea className="flex-1 min-h-0 px-3 py-3 sm:p-4">
             <div ref={scrollRef} className="space-y-3">
               {messages.length === 0 && (
                 <div className="text-center text-sm text-muted-foreground py-6">
@@ -200,11 +206,12 @@ export function AiDoctorChat() {
               {messages.map((m, i) => (
                 <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words overflow-wrap-anywhere ${
                       m.role === "user"
                         ? "bg-primary text-primary-foreground"
                         : "bg-muted text-foreground"
                     }`}
+                    style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
                   >
                     {m.text || (streaming && i === messages.length - 1 ? <Loader2 className="w-4 h-4 animate-spin" /> : null)}
                   </div>
@@ -214,7 +221,7 @@ export function AiDoctorChat() {
           </ScrollArea>
 
           {messages.length === 0 && (
-            <div className="px-3 pb-2 flex flex-wrap gap-1.5">
+            <div className="px-3 pb-2 flex flex-wrap gap-1.5 shrink-0">
               {quickPromptsFor(lastAnalysis).map((p) => (
                 <button
                   key={p}
@@ -227,7 +234,7 @@ export function AiDoctorChat() {
             </div>
           )}
 
-          <div className="p-3 border-t flex gap-2">
+          <div className="p-2.5 sm:p-3 border-t flex gap-2 shrink-0 bg-card">
             <Textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -238,14 +245,14 @@ export function AiDoctorChat() {
                 }
               }}
               placeholder="Ask about your skin…"
-              className="min-h-[44px] max-h-[100px] resize-none text-sm"
+              className="min-h-[40px] max-h-[88px] resize-none text-sm"
               rows={1}
             />
-            <Button size="icon" onClick={() => send()} disabled={!input.trim() || streaming}>
+            <Button size="icon" onClick={() => send()} disabled={!input.trim() || streaming} className="shrink-0">
               {streaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             </Button>
           </div>
-          <div className="px-3 pb-2 text-[10px] text-muted-foreground text-center">
+          <div className="px-3 pb-2 text-[10px] text-muted-foreground text-center shrink-0">
             AI assistant · not a substitute for a dermatologist
           </div>
         </Card>

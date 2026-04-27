@@ -6,6 +6,9 @@ interface User {
   email: string
   name: string
   role: string
+  plan?: "free" | "pro" | "premium"
+  disabled?: boolean
+  scansThisMonth?: number
 }
 
 interface AuthContextType {

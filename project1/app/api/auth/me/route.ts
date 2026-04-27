@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { getUser, publicUser } from "@/lib/user-store"
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get("auth-token")?.value
@@ -16,10 +17,15 @@ export async function GET(request: NextRequest) {
       return response
     }
 
-    return NextResponse.json({
-      authenticated: true,
-      user: { email: decoded.email, name: decoded.name, role: decoded.role },
-    })
+    // Always look up live record so plan/role/disabled stay fresh.
+    const live = getUser(decoded.email)
+    if (!live || live.disabled) {
+      const response = NextResponse.json({ authenticated: false }, { status: 401 })
+      response.cookies.set("auth-token", "", { maxAge: 0, path: "/" })
+      return response
+    }
+
+    return NextResponse.json({ authenticated: true, user: publicUser(live) })
   } catch {
     return NextResponse.json({ authenticated: false }, { status: 401 })
   }

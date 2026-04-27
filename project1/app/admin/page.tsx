@@ -24,6 +24,11 @@ import {
   RefreshCw,
   Filter,
   Star,
+  UserPlus,
+  Trash2,
+  CreditCard,
+  Ban,
+  CheckCircle2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -68,7 +73,58 @@ export default function AdminPage() {
   const [products, setProducts] = useState<any[]>([])
   const [productSearch, setProductSearch] = useState("")
   const [productTier, setProductTier] = useState<string>("")
-  const [activeTab, setActiveTab] = useState<"overview" | "scans" | "products" | "system">("overview")
+  const [activeTab, setActiveTab] = useState<"overview" | "scans" | "products" | "users" | "system">("overview")
+  const [users, setUsers] = useState<any[]>([])
+  const [usersLoading, setUsersLoading] = useState(false)
+  const [newUser, setNewUser] = useState({ email: "", name: "", password: "", plan: "free", role: "user" })
+  const [userMsg, setUserMsg] = useState<string | null>(null)
+
+  const fetchUsers = async () => {
+    setUsersLoading(true)
+    try {
+      const r = await fetch("/api/admin/users")
+      const j = await r.json()
+      setUsers(j.users || [])
+    } catch {} finally { setUsersLoading(false) }
+  }
+
+  const updateUserField = async (email: string, patch: any) => {
+    setUserMsg(null)
+    try {
+      const r = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, ...patch }),
+      })
+      if (!r.ok) throw new Error((await r.json()).error || "Update failed")
+      await fetchUsers()
+    } catch (e: any) { setUserMsg(e.message) }
+  }
+
+  const removeUser = async (email: string) => {
+    if (!confirm(`Delete account ${email}?`)) return
+    try {
+      const r = await fetch(`/api/admin/users?email=${encodeURIComponent(email)}`, { method: "DELETE" })
+      if (!r.ok) throw new Error((await r.json()).error || "Delete failed")
+      await fetchUsers()
+    } catch (e: any) { setUserMsg(e.message) }
+  }
+
+  const addUser = async () => {
+    setUserMsg(null)
+    try {
+      const r = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newUser),
+      })
+      const j = await r.json()
+      if (!r.ok) throw new Error(j.error || "Create failed")
+      setNewUser({ email: "", name: "", password: "", plan: "free", role: "user" })
+      setUserMsg(`Created ${j.user.email}`)
+      await fetchUsers()
+    } catch (e: any) { setUserMsg(e.message) }
+  }
 
   useEffect(() => {
     if (!isLoading && (!user || user.role !== "admin")) {
@@ -241,6 +297,7 @@ export default function AdminPage() {
             { id: "overview", label: "Overview", icon: BarChart3 },
             { id: "scans", label: "Live scans", icon: Activity, badge: liveHistory.length },
             { id: "products", label: "Products", icon: Package, badge: products.length },
+            { id: "users", label: "Users", icon: Users, badge: users.length },
             { id: "system", label: "System", icon: Server },
           ] as const).map(t => {
             const Icon = t.icon
@@ -248,7 +305,7 @@ export default function AdminPage() {
             return (
               <button
                 key={t.id}
-                onClick={() => setActiveTab(t.id as any)}
+                onClick={() => { setActiveTab(t.id as any); if (t.id === "users" && users.length === 0) fetchUsers() }}
                 className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
                   isActive
                     ? "border-primary text-primary"
@@ -391,6 +448,123 @@ export default function AdminPage() {
                     </tbody>
                   </table>
                   {filteredProducts.length === 0 && <div className="text-center text-muted-foreground py-10 text-sm">No products match your filter.</div>}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
+        {/* ── Users tab ── */}
+        {activeTab === "users" && (
+          <div className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg"><UserPlus className="w-5 h-5 text-primary" /> Add user</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  <input className="px-3 py-2 rounded-md border bg-background text-sm" placeholder="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} />
+                  <input className="px-3 py-2 rounded-md border bg-background text-sm" placeholder="name" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} />
+                  <input className="px-3 py-2 rounded-md border bg-background text-sm" placeholder="password (min 6)" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+                  <select className="px-3 py-2 rounded-md border bg-background text-sm" value={newUser.plan} onChange={(e) => setNewUser({ ...newUser, plan: e.target.value })}>
+                    <option value="free">Free</option><option value="pro">Pro</option><option value="premium">Premium</option>
+                  </select>
+                  <div className="flex gap-2">
+                    <select className="flex-1 px-3 py-2 rounded-md border bg-background text-sm" value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
+                      <option value="user">User</option><option value="admin">Admin</option>
+                    </select>
+                    <Button onClick={addUser} className="shrink-0">Add</Button>
+                  </div>
+                </div>
+                {userMsg && <div className="mt-3 text-sm text-muted-foreground">{userMsg}</div>}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="flex items-center gap-2 text-lg"><Users className="w-5 h-5 text-primary" /> All users ({users.length})</CardTitle>
+                <Button size="sm" variant="outline" onClick={fetchUsers} disabled={usersLoading} className="gap-1.5">
+                  <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? "animate-spin" : ""}`} /> Refresh
+                </Button>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-wider text-muted-foreground">
+                        <th className="py-3 px-3">Email</th>
+                        <th className="py-3 px-3">Name</th>
+                        <th className="py-3 px-3">Role</th>
+                        <th className="py-3 px-3">Plan</th>
+                        <th className="py-3 px-3">Status</th>
+                        <th className="py-3 px-3">Joined</th>
+                        <th className="py-3 px-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {users.map((u) => (
+                        <tr key={u.email} className="border-b border-border/30 hover:bg-muted/30">
+                          <td className="py-2.5 px-3 font-mono text-xs">{u.email}</td>
+                          <td className="py-2.5 px-3">{u.name}</td>
+                          <td className="py-2.5 px-3">
+                            <select className="px-2 py-1 rounded border bg-background text-xs" value={u.role} onChange={(e) => updateUserField(u.email, { role: e.target.value })}>
+                              <option value="user">user</option>
+                              <option value="admin">admin</option>
+                            </select>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <select className="px-2 py-1 rounded border bg-background text-xs" value={u.plan} onChange={(e) => updateUserField(u.email, { plan: e.target.value })}>
+                              <option value="free">free</option>
+                              <option value="pro">pro</option>
+                              <option value="premium">premium</option>
+                            </select>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {u.disabled ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/10 text-rose-600 text-xs"><Ban className="w-3 h-3" />disabled</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 text-xs"><CheckCircle2 className="w-3 h-3" />active</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="inline-flex gap-1">
+                              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => updateUserField(u.email, { disabled: !u.disabled })}>
+                                {u.disabled ? "Enable" : "Disable"}
+                              </Button>
+                              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-rose-600 hover:text-rose-700" onClick={() => removeUser(u.email)}>
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {users.length === 0 && !usersLoading && (
+                    <div className="text-center text-muted-foreground py-10 text-sm">No users yet — click Refresh to load.</div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg"><CreditCard className="w-5 h-5 text-primary" /> Subscription summary</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-3 gap-3">
+                  {(["free", "pro", "premium"] as const).map((plan) => {
+                    const count = users.filter((u) => u.plan === plan).length
+                    const revenue = plan === "pro" ? count * 299 : plan === "premium" ? count * 799 : 0
+                    return (
+                      <div key={plan} className="rounded-lg border p-4">
+                        <div className="text-xs uppercase tracking-wider text-muted-foreground">{plan}</div>
+                        <div className="text-2xl font-bold mt-1">{count}</div>
+                        {revenue > 0 && <div className="text-xs text-emerald-600 mt-1">₹{revenue.toLocaleString("en-IN")}/mo MRR</div>}
+                      </div>
+                    )
+                  })}
                 </div>
               </CardContent>
             </Card>
