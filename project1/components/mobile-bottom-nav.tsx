@@ -66,10 +66,10 @@ export function MobileBottomNav() {
                 key={t.id}
                 onClick={() => go(t.target, t.id)}
                 aria-label={t.label}
-                className="flex flex-col items-center justify-end h-full -mt-6"
+                className="flex flex-col items-center justify-end h-full -mt-6 active:scale-95 transition-transform"
               >
-                <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center shadow-xl shadow-primary/30 ring-4 ring-background transition-transform ${isActive ? "scale-105" : ""}`}>
-                  <Icon className="w-6 h-6 text-white" />
+                <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center shadow-xl shadow-primary/30 ring-4 ring-background transition-all ${isActive ? "scale-105 shadow-primary/50" : ""}`}>
+                  <Icon className="w-6 h-6 text-white drop-shadow" strokeWidth={2.5} />
                 </div>
                 <span className="text-[10px] font-bold mt-0.5 text-foreground">{t.label}</span>
               </button>
@@ -80,13 +80,16 @@ export function MobileBottomNav() {
               key={t.id}
               onClick={() => go(t.target, t.id)}
               aria-label={t.label}
-              className={`flex flex-col items-center justify-center gap-0.5 h-full transition ${
+              aria-current={isActive ? "page" : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 h-full transition active:scale-90 ${
                 isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <Icon className={`w-5 h-5 ${isActive ? "scale-110" : ""}`} />
-              <span className="text-[10px] font-semibold">{t.label}</span>
-              {isActive && <span className="w-1 h-1 rounded-full bg-primary" />}
+              {isActive && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-1 rounded-b-full bg-primary" />
+              )}
+              <Icon className={`w-5 h-5 transition-transform ${isActive ? "scale-110" : ""}`} strokeWidth={isActive ? 2.5 : 2} />
+              <span className={`text-[10px] ${isActive ? "font-bold" : "font-semibold"}`}>{t.label}</span>
             </button>
           )
         })}

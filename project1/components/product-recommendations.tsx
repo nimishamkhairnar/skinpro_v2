@@ -40,6 +40,17 @@ const CATEGORY_META: Record<string, { icon: any; color: string; bg: string; labe
   treatment: { icon: Sparkles, color: "text-rose-600", bg: "from-rose-100 to-pink-100 dark:from-rose-900/40 dark:to-pink-900/40", label: "Treatment" },
 }
 
+// Curated Unsplash fallbacks (high-quality skincare product shots) per category.
+// Used when the upstream product CDN URL fails to load.
+const CATEGORY_FALLBACK_IMAGE: Record<string, string> = {
+  cleanser:    "https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=600&q=80",
+  serum:       "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=600&q=80",
+  moisturizer: "https://images.unsplash.com/photo-1611930022073-b7a4ba5fcccd?auto=format&fit=crop&w=600&q=80",
+  sunscreen:   "https://images.unsplash.com/photo-1556228453-efd6c1ff04f6?auto=format&fit=crop&w=600&q=80",
+  treatment:   "https://images.unsplash.com/photo-1631730486572-226d1f595b68?auto=format&fit=crop&w=600&q=80",
+}
+const DEFAULT_FALLBACK_IMAGE = "https://images.unsplash.com/photo-1570194065650-d99fb4bedf0a?auto=format&fit=crop&w=600&q=80"
+
 function pretty(c: string) {
   return PRETTY[c] || c
 }
@@ -226,15 +237,25 @@ export function ProductRecommendations() {
                       <CatIcon className={`w-10 h-10 sm:w-16 sm:h-16 ${cat.color} opacity-25`} strokeWidth={1.5} />
                       <div className={`mt-1 sm:mt-2 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider ${cat.color} opacity-50`}>{cat.label}</div>
                     </div>
-                    {p.image && (
-                      <img
-                        src={p.image}
-                        alt={p.name}
-                        loading="lazy"
-                        className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 mix-blend-multiply dark:mix-blend-normal"
-                        onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none" }}
-                      />
-                    )}
+                    {(() => {
+                      const fallback = CATEGORY_FALLBACK_IMAGE[p.category || ""] || DEFAULT_FALLBACK_IMAGE
+                      const src = p.image || fallback
+                      return (
+                        <img
+                          src={src}
+                          alt={p.name}
+                          loading="lazy"
+                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                          onError={(e) => {
+                            const img = e.currentTarget as HTMLImageElement
+                            // Try category fallback first, then the default; otherwise hide.
+                            if (img.src !== fallback) { img.src = fallback; return }
+                            if (img.src !== DEFAULT_FALLBACK_IMAGE) { img.src = DEFAULT_FALLBACK_IMAGE; return }
+                            img.style.display = "none"
+                          }}
+                        />
+                      )
+                    })()}
                     <div className="absolute top-1.5 left-1.5 right-1.5 flex items-start justify-between gap-1">
                       <Badge className={`capitalize bg-background/95 text-foreground border-0 shadow-sm backdrop-blur text-[9px] sm:text-[10px] px-1.5 py-0.5 ${isBestMatch ? "mt-5" : ""}`}>
                         {p.tier}
