@@ -308,6 +308,14 @@ class HFSkinModel:
                 except Exception as e:
                     print(f"  [gradcam] attention rollout failed: {e}")
 
+            # Fallback for CNN models: gradient-based saliency map
+            if not heatmap_b64:
+                try:
+                    heatmap_b64 = _gradient_saliency_overlay(
+                        self.model, pixel_values, int(top_idx[0]), img)
+                except Exception as e:
+                    print(f"  [gradcam] saliency fallback failed: {e}")
+
             return {
                 "label": label,
                 "confidence": conf,
@@ -334,6 +342,42 @@ def _map_hf_label_to_disease(label: str) -> str:
 # ---------------------------------------------------------------------------
 # Grad-CAM / Attention Rollout — generates explainability heatmap
 # ---------------------------------------------------------------------------
+
+def _gradient_saliency_overlay(model, pixel_values, target_class: int,
+                               original_img: Image.Image) -> str:
+    """
+    Gradient-based saliency map (works for any model architecture, including
+    CNNs that don't expose attention weights).
+    Computes |d logit / d input pixel| then overlays on the image.
+    """
+    torch = _try_import_torch()
+    if torch is None:
+        return ""
+
+    pv = pixel_values.detach().clone().requires_grad_(True)
+    model.zero_grad()
+    out = model(pv)
+    score = out.logits[0, target_class]
+    score.backward()
+    grads = pv.grad[0].detach()  # (C, H, W)
+
+    # Take max abs across channels — standard saliency
+    sal = grads.abs().max(dim=0).values.cpu().numpy()
+
+    # Smooth with a small box filter to look less noisy
+    k = 5
+    pad = k // 2
+    padded = np.pad(sal, pad, mode="edge")
+    smoothed = np.zeros_like(sal)
+    for i in range(k):
+        for j in range(k):
+            smoothed += padded[i:i + sal.shape[0], j:j + sal.shape[1]]
+    smoothed /= (k * k)
+
+    # Normalize
+    smoothed = (smoothed - smoothed.min()) / (smoothed.max() - smoothed.min() + 1e-8)
+    return _render_heatmap_overlay(original_img, smoothed)
+
 
 def _attention_rollout_overlay(attentions, original_img: Image.Image) -> str:
     """
