@@ -76,7 +76,7 @@ export function AiDoctorChat() {
   const [lastAnalysis, setLastAnalysis] = useState<any>(null)
   const [teaserIdx, setTeaserIdx] = useState(-1) // -1 = hidden
   const [showScrollDown, setShowScrollDown] = useState(false)
-  const [kbInset, setKbInset] = useState(0) // px the visual viewport is shorter than layout viewport (mobile keyboard)
+  const [vh, setVh] = useState<number | null>(null) // visual viewport height when keyboard open
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -119,25 +119,34 @@ export function AiDoctorChat() {
     }
   }, [open])
 
-  // Visual viewport tracking — keeps the chat above the mobile keyboard
+  // Visual viewport tracking — keeps the chat panel exactly the size of the visible area when the mobile keyboard opens.
   useEffect(() => {
-    if (!open) { setKbInset(0); return }
+    if (!open) { setVh(null); return }
     const vv = (typeof window !== "undefined" && window.visualViewport) || null
     if (!vv) return
+    let raf = 0
     const update = () => {
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
-      setKbInset(inset)
-      // keep latest message visible after keyboard opens
-      requestAnimationFrame(() => {
+      // Only apply when keyboard is actually shrinking the viewport meaningfully (>120px gap)
+      const layoutH = window.innerHeight
+      const visualH = vv.height
+      const keyboardOpen = layoutH - visualH > 120
+      setVh(keyboardOpen ? visualH : null)
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
         if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+        // counter iOS scroll-into-view that pushes the page up
+        if (keyboardOpen) window.scrollTo(0, 0)
       })
     }
     update()
     vv.addEventListener("resize", update)
     vv.addEventListener("scroll", update)
+    window.addEventListener("orientationchange", update)
     return () => {
       vv.removeEventListener("resize", update)
       vv.removeEventListener("scroll", update)
+      window.removeEventListener("orientationchange", update)
+      cancelAnimationFrame(raf)
     }
   }, [open])
 
@@ -332,39 +341,57 @@ export function AiDoctorChat() {
         </div>
       )}
 
-      {/* === Mobile backdrop === */}
+      {/* === Mobile backdrop (frozen ice tint) === */}
       {open && (
         <div
           onClick={() => setOpen(false)}
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm sm:bg-black/30 animate-fade-in"
-          style={{ animationDuration: "0.2s" }}
+          className="fixed inset-0 z-40 backdrop-blur-md animate-fade-in"
+          style={{
+            animationDuration: "0.2s",
+            background: "radial-gradient(ellipse at center, rgba(15,23,42,0.55) 0%, rgba(2,6,23,0.75) 100%)",
+          }}
         />
       )}
 
-      {/* === Chat panel === */}
+      {/* === Chat panel — ICE GLASS THEME === */}
       {open && (
         <div
           ref={panelRef}
-          className="fixed z-50 flex flex-col overflow-hidden bg-background
-                     inset-x-0 bottom-0 top-0
-                     sm:inset-auto sm:bottom-6 sm:right-6 sm:top-auto sm:left-auto
-                     sm:w-[420px] sm:h-[680px] sm:max-h-[calc(100vh-3rem)]
-                     sm:rounded-3xl sm:shadow-elevated sm:border sm:border-border/60
+          className="fixed z-50 flex flex-col overflow-hidden
+                     left-0 right-0 top-0
+                     sm:inset-auto sm:right-6 sm:top-auto sm:left-auto sm:bottom-6
+                     sm:w-[420px]
+                     sm:rounded-[28px] sm:border sm:border-white/30 dark:sm:border-white/10
                      animate-slide-up-mobile"
           style={{
-            animationDuration: "0.32s",
-            // Shrink panel from the bottom when keyboard pushes up the visual viewport (mobile only).
-            // On sm+ we keep our floating size and rely on max-h.
-            bottom: kbInset > 0 ? `${kbInset}px` : 0,
-            paddingBottom: kbInset > 0 ? "0px" : "env(safe-area-inset-bottom, 0px)",
+            animationDuration: "0.36s",
+            // Mobile: lock to visual viewport height so keyboard never leaves a gap.
+            // Desktop: fixed pixel height capped to viewport.
+            height: vh != null
+              ? `${vh}px`
+              : (typeof window !== "undefined" && window.innerWidth >= 640) ? "680px" : "100dvh",
+            maxHeight: (typeof window !== "undefined" && window.innerWidth >= 640) ? "calc(100vh - 3rem)" : undefined,
             paddingTop: "env(safe-area-inset-top, 0px)",
-            transition: "bottom 0.18s ease-out",
+            transition: "height 0.18s ease-out",
+            // Frosted glass background
+            background: "linear-gradient(180deg, rgba(255,255,255,0.72) 0%, rgba(241,245,249,0.85) 50%, rgba(226,232,240,0.92) 100%)",
+            backdropFilter: "blur(40px) saturate(180%)",
+            WebkitBackdropFilter: "blur(40px) saturate(180%)",
+            boxShadow: "0 30px 80px -20px rgba(2,6,23,0.45), 0 8px 32px -8px rgba(99,102,241,0.25), inset 0 1px 0 rgba(255,255,255,0.6)",
           }}
         >
-          {/* === Premium aurora header === */}
-          <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-blue-600 via-indigo-600 to-fuchsia-600 text-white">
-            <div className="absolute inset-0 opacity-50" style={{ background: "radial-gradient(120% 80% at 0% 0%, rgba(236,72,153,0.5) 0%, transparent 60%), radial-gradient(120% 80% at 100% 100%, rgba(245,158,11,0.4) 0%, transparent 60%)" }} />
-            <div className="absolute inset-0 mesh-dots opacity-20" />
+          {/* dark mode glass overlay */}
+          <div className="absolute inset-0 pointer-events-none dark:block hidden" style={{ background: "linear-gradient(180deg, rgba(15,23,42,0.85) 0%, rgba(2,6,23,0.92) 100%)" }} />
+          {/* ice crystal sheen overlays */}
+          <div className="absolute inset-0 pointer-events-none opacity-60" style={{ background: "radial-gradient(80% 50% at 0% 0%, rgba(186,230,253,0.45) 0%, transparent 60%), radial-gradient(80% 50% at 100% 100%, rgba(221,214,254,0.35) 0%, transparent 60%)" }} />
+          <div className="absolute inset-0 pointer-events-none mesh-dots opacity-[0.06]" />
+          {/* === Premium aurora header (frosted ice) === */}
+          <div className="relative shrink-0 overflow-hidden text-white">
+            <div className="absolute inset-0" style={{ background: "linear-gradient(135deg, #1e3a8a 0%, #4338ca 40%, #7c3aed 75%, #db2777 100%)" }} />
+            <div className="absolute inset-0 opacity-60" style={{ background: "radial-gradient(120% 80% at 0% 0%, rgba(56,189,248,0.5) 0%, transparent 60%), radial-gradient(120% 80% at 100% 100%, rgba(244,114,182,0.5) 0%, transparent 60%)" }} />
+            {/* ice crystals top sheen */}
+            <div className="absolute inset-x-0 top-0 h-1/2 opacity-50" style={{ background: "linear-gradient(180deg, rgba(255,255,255,0.35), transparent)" }} />
+            <div className="absolute inset-0 mesh-dots opacity-15" />
 
             {/* iOS-style drag handle on mobile */}
             <div className="sm:hidden flex justify-center pt-2 pb-1 relative">
@@ -421,7 +448,7 @@ export function AiDoctorChat() {
           <div
             ref={scrollRef}
             onScroll={onScroll}
-            className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-3 py-4 sm:px-4 bg-gradient-to-b from-background via-background to-muted/20"
+            className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none px-3 py-4 sm:px-4"
           >
             <div className="space-y-3.5">
               {messages.length === 0 && (
@@ -478,12 +505,26 @@ export function AiDoctorChat() {
                     )}
                     <div className={`flex flex-col ${isUser ? "items-end" : "items-start"} max-w-[80%]`}>
                       <div
-                        className={`rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap break-words shadow-sm ${
+                        className={`rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
                           isUser
-                            ? "bg-gradient-to-br from-primary via-fuchsia-600 to-pink-600 text-white rounded-br-md shadow-glow-pink"
-                            : "bg-card border border-border/60 text-foreground rounded-bl-md"
+                            ? "text-white rounded-br-md"
+                            : "text-foreground rounded-bl-md border border-white/40 dark:border-white/10"
                         }`}
-                        style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
+                        style={{
+                          wordBreak: "break-word",
+                          overflowWrap: "anywhere",
+                          ...(isUser
+                            ? {
+                                background: "linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)",
+                                boxShadow: "0 4px 14px rgba(168,85,247,0.35), inset 0 1px 0 rgba(255,255,255,0.25)",
+                              }
+                            : {
+                                background: "linear-gradient(180deg, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.65) 100%)",
+                                backdropFilter: "blur(20px) saturate(180%)",
+                                WebkitBackdropFilter: "blur(20px) saturate(180%)",
+                                boxShadow: "0 2px 12px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.7)",
+                              }),
+                        }}
                       >
                         {isStreamingThis ? (
                           <span className="flex items-center gap-1.5 py-0.5">
@@ -523,13 +564,19 @@ export function AiDoctorChat() {
 
           {/* === Quick prompts (initial) === */}
           {messages.length === 0 && (
-            <div className="px-3 sm:px-4 pb-2 shrink-0">
+            <div className="relative px-3 sm:px-4 pb-2 shrink-0">
               <div className="flex gap-1.5 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1 snap-x snap-mandatory">
                 {prompts.map((p) => (
                   <button
                     key={p.text}
                     onClick={() => send(p.text)}
-                    className="snap-start shrink-0 inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-full border border-border/60 bg-card hover:border-primary/40 hover:bg-primary/5 active:scale-95 transition font-semibold whitespace-nowrap"
+                    className="snap-start shrink-0 inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-full border border-white/50 dark:border-white/10 hover:border-primary/50 active:scale-95 transition font-semibold whitespace-nowrap text-foreground"
+                    style={{
+                      background: "linear-gradient(180deg, rgba(255,255,255,0.85), rgba(255,255,255,0.6))",
+                      backdropFilter: "blur(16px) saturate(180%)",
+                      WebkitBackdropFilter: "blur(16px) saturate(180%)",
+                      boxShadow: "0 2px 8px rgba(15,23,42,0.05), inset 0 1px 0 rgba(255,255,255,0.7)",
+                    }}
                   >
                     <span className="text-sm leading-none">{p.icon}</span>
                     <span>{p.text}</span>
@@ -541,13 +588,18 @@ export function AiDoctorChat() {
 
           {/* === Follow-up suggestions after assistant reply === */}
           {messages.length > 0 && followUps.length > 0 && (
-            <div className="px-3 sm:px-4 pb-2 shrink-0">
+            <div className="relative px-3 sm:px-4 pb-2 shrink-0">
               <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
                 {followUps.map((p) => (
                   <button
                     key={p.text}
                     onClick={() => send(p.text)}
-                    className="shrink-0 inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-full border border-primary/20 bg-primary/5 hover:bg-primary/10 active:scale-95 transition font-bold text-primary whitespace-nowrap"
+                    className="shrink-0 inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-full border border-primary/30 active:scale-95 transition font-bold text-primary whitespace-nowrap"
+                    style={{
+                      background: "linear-gradient(180deg, rgba(255,255,255,0.7), rgba(99,102,241,0.08))",
+                      backdropFilter: "blur(12px)",
+                      WebkitBackdropFilter: "blur(12px)",
+                    }}
                   >
                     <span>{p.icon}</span>
                     <span>{p.text}</span>
@@ -557,14 +609,27 @@ export function AiDoctorChat() {
             </div>
           )}
 
-          {/* === Input === */}
-          <div className="shrink-0 border-t border-border/60 bg-card/80 backdrop-blur px-3 py-2.5 sm:px-4 sm:py-3">
+          {/* === Input (frosted ice bar) === */}
+          <div
+            className="relative shrink-0 border-t border-white/40 dark:border-white/10 px-3 py-2.5 sm:px-4 sm:py-3"
+            style={{
+              background: "linear-gradient(180deg, rgba(255,255,255,0.7) 0%, rgba(255,255,255,0.85) 100%)",
+              backdropFilter: "blur(28px) saturate(180%)",
+              WebkitBackdropFilter: "blur(28px) saturate(180%)",
+              paddingBottom: vh != null ? "10px" : "calc(10px + env(safe-area-inset-bottom, 0px))",
+              boxShadow: "0 -4px 20px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.5)",
+            }}
+          >
             <div className="flex items-end gap-2">
               <button
                 onClick={clearChat}
                 aria-label="New chat"
                 disabled={messages.length === 0}
-                className="hidden sm:flex shrink-0 w-10 h-10 items-center justify-center rounded-xl border border-border/60 bg-card hover:bg-muted active:scale-95 transition disabled:opacity-40 disabled:pointer-events-none"
+                className="hidden sm:flex shrink-0 w-11 h-11 items-center justify-center rounded-2xl border border-white/50 dark:border-white/10 active:scale-95 transition disabled:opacity-40 disabled:pointer-events-none text-foreground/70 hover:text-foreground"
+                style={{
+                  background: "linear-gradient(180deg, rgba(255,255,255,0.85), rgba(255,255,255,0.55))",
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.7), 0 1px 4px rgba(15,23,42,0.05)",
+                }}
                 title="New chat"
               >
                 <Plus className="w-4 h-4" />
@@ -581,7 +646,13 @@ export function AiDoctorChat() {
                     }
                   }}
                   placeholder="Ask about your skin…"
-                  className="min-h-[44px] max-h-[120px] resize-none text-[14px] rounded-2xl border border-border/70 bg-background focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20 pr-2 py-2.5"
+                  className="min-h-[44px] max-h-[120px] resize-none text-[15px] rounded-2xl border border-white/60 dark:border-white/10 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 pr-3 py-2.5 placeholder:text-muted-foreground/70"
+                  style={{
+                    background: "linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.75))",
+                    backdropFilter: "blur(12px) saturate(180%)",
+                    WebkitBackdropFilter: "blur(12px) saturate(180%)",
+                    boxShadow: "inset 0 1px 2px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.7)",
+                  }}
                   rows={1}
                 />
               </div>
@@ -589,13 +660,21 @@ export function AiDoctorChat() {
                 onClick={() => send()}
                 disabled={!input.trim() || streaming}
                 aria-label="Send message"
-                className="relative shrink-0 w-11 h-11 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 text-white flex items-center justify-center shadow-glow-primary active:scale-95 transition disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed disabled:saturate-50"
+                className="relative shrink-0 w-11 h-11 rounded-2xl text-white flex items-center justify-center active:scale-95 transition disabled:opacity-40 disabled:cursor-not-allowed disabled:saturate-50"
+                style={
+                  !input.trim() || streaming
+                    ? { background: "linear-gradient(135deg, #94a3b8, #64748b)" }
+                    : {
+                        background: "linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)",
+                        boxShadow: "0 6px 16px rgba(168,85,247,0.45), inset 0 1px 0 rgba(255,255,255,0.3)",
+                      }
+                }
               >
-                {streaming ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" strokeWidth={2.4} />}
+                {streaming ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5 -ml-0.5" strokeWidth={2.4} />}
               </button>
             </div>
             <div className="text-[10px] text-muted-foreground/70 text-center mt-1.5 font-medium">
-              AI guidance · not medical advice. Press <kbd className="px-1 py-0.5 rounded bg-muted text-[9px] font-bold">Enter</kbd> to send
+              AI guidance · not medical advice. Press <kbd className="px-1 py-0.5 rounded bg-white/60 dark:bg-white/10 text-[9px] font-bold">Enter</kbd> to send
             </div>
           </div>
         </div>
