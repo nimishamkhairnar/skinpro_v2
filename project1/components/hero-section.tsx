@@ -52,8 +52,21 @@ export function HeroSection() {
             </p>
 
             <div className="animate-fade-in-up delay-400 flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-3 sm:gap-4 mb-10">
-              <Button size="lg" asChild className="gap-2.5 w-full sm:w-auto px-8 text-base sm:text-lg h-12 sm:h-14 shadow-lg shadow-primary/25 animate-pulse-glow rounded-xl font-semibold">
-                <Link href="#prediction"><ScanFace className="w-5 h-5" /> Start Live Scan</Link>
+              <Button
+                size="lg"
+                onClick={() => {
+                  const el = document.getElementById("prediction")
+                  if (el) {
+                    el.scrollIntoView({ behavior: "smooth", block: "start" })
+                    // Wait for scroll to settle, then auto-start the camera
+                    setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent("skinpro:startScan"))
+                    }, 600)
+                  }
+                }}
+                className="gap-2.5 w-full sm:w-auto px-8 text-base sm:text-lg h-12 sm:h-14 shadow-lg shadow-primary/25 animate-pulse-glow rounded-xl font-semibold"
+              >
+                <ScanFace className="w-5 h-5" /> Start Live Scan
               </Button>
               <Button size="lg" variant="outline" asChild className="gap-2.5 w-full sm:w-auto px-8 text-base sm:text-lg h-12 sm:h-14 rounded-xl font-semibold border-2 hover:bg-primary/5 hover:border-primary/50 transition-all">
                 <Link href="#about">How it works</Link>

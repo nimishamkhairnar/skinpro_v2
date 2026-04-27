@@ -4,6 +4,7 @@ import { TipsTicker } from "@/components/tips-ticker"
 import { HowItWorks } from "@/components/how-it-works"
 import { FeaturesSection } from "@/components/features-section"
 import { FaceScanWizard } from "@/components/face-scan-wizard"
+import { DailyStreak } from "@/components/daily-streak"
 import { DailyTracker } from "@/components/daily-tracker"
 import { ProductRecommendations } from "@/components/product-recommendations"
 import { ScanComparison } from "@/components/scan-comparison"
@@ -22,6 +23,7 @@ export default function Home() {
       <TipsTicker />
       <HowItWorks />
       <FeaturesSection />
+      <DailyStreak />
       <FaceScanWizard />
       <DailyTracker />
       <ProductRecommendations />

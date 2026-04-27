@@ -219,6 +219,11 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Anchor sections sit below the fixed navbar */
+section[id] {
+  scroll-margin-top: 80px;
+}
+
 /* ── Glass card hover effect ── */
 .glass-card {
   backdrop-filter: blur(12px);

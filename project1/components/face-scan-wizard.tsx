@@ -114,6 +114,7 @@ export function FaceScanWizard() {
   const [result, setResult] = useState<AnalysisResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [autoCapture, setAutoCapture] = useState(true)
+  const [quickMode, setQuickMode] = useState(true)
   const [live, setLive] = useState<LiveMetrics>({ facePresent: false, centered: false, brightness: 0, faceCoverage: 0, spots: [], counts: { acne: 0, darkcircle: 0, shine: 0, dark: 0 }, motion: 1, sharpness: 0, poseOk: false, pose: "unknown", quality: 0 })
   const [stableMs, setStableMs] = useState(0)
 
@@ -131,6 +132,17 @@ export function FaceScanWizard() {
   const HOLD_MS = 8000
 
   useEffect(() => () => { stream?.getTracks().forEach((t) => t.stop()) }, [stream])
+
+  // Listen for global "Start Live Scan" requests (from hero CTA, streak card, etc.)
+  useEffect(() => {
+    const handler = () => {
+      if (!stream) startCamera()
+      setTab("scan")
+    }
+    window.addEventListener("skinpro:startScan", handler)
+    return () => window.removeEventListener("skinpro:startScan", handler)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stream])
 
   const startCamera = async () => {
     setError(null)
@@ -520,58 +532,102 @@ export function FaceScanWizard() {
   }
 
   const filledCount = Object.values(angles).filter(Boolean).length
+  const requiredCount = quickMode ? 1 : 3
+  const visibleAngles = quickMode ? ANGLES.slice(0, 1) : ANGLES
 
   return (
-    <section id="prediction" className="py-20 bg-gradient-to-b from-background via-muted/30 to-background">
+    <section id="prediction" className="relative py-20 sm:py-24 overflow-hidden bg-gradient-to-b from-background via-muted/30 to-background">
+      {/* Decorative blobs */}
+      <div className="pointer-events-none absolute inset-0 -z-10">
+        <div className="absolute top-10 left-1/2 -translate-x-1/2 w-[900px] h-[400px] bg-gradient-to-br from-primary/10 via-fuchsia-500/5 to-transparent blur-3xl" />
+        <div className="absolute bottom-0 right-0 w-[400px] h-[400px] bg-gradient-to-tl from-amber-500/10 to-transparent rounded-full blur-3xl" />
+      </div>
+
       <div className="container mx-auto max-w-5xl px-4">
-        <div className="text-center mb-10">
-          <Badge variant="secondary" className="mb-4">
-            <ScanFace className="w-3 h-3 mr-1" /> Live skin scan
-          </Badge>
-          <h2 className="text-3xl md:text-4xl font-bold mb-2">Scan your skin</h2>
-          <p className="text-muted-foreground max-w-xl mx-auto">
-            Hold steady for 8 seconds per angle while we capture the sharpest frame. Just follow the on-screen arrows to turn — no buttons needed.
+        <div className="text-center mb-8 sm:mb-10">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-gradient-to-r from-primary/10 via-fuchsia-500/10 to-amber-500/10 text-primary text-[11px] font-bold uppercase tracking-[0.2em] mb-4 border border-primary/20">
+            <ScanFace className="w-3.5 h-3.5" />
+            Live skin scan
+          </span>
+          <h2 className="text-4xl sm:text-5xl font-bold tracking-tight mb-3 text-balance">
+            Scan your skin in{" "}
+            <span className="bg-gradient-to-r from-primary via-fuchsia-500 to-amber-500 bg-clip-text text-transparent">
+              30 seconds
+            </span>
+          </h2>
+          <p className="text-muted-foreground max-w-xl mx-auto text-sm sm:text-base leading-relaxed">
+            {quickMode
+              ? "Look straight at the camera. We'll auto-capture the sharpest frame — no buttons, no waiting."
+              : "Three angles for a deeper read. Front, then turn left, then right. We capture the sharpest frame each time."}
           </p>
+
+          {/* Mode toggle */}
+          <div className="inline-flex mt-5 p-1 rounded-xl bg-muted/60 border border-border/60">
+            <button
+              onClick={() => { setQuickMode(true); setActiveAngle("front") }}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${quickMode ? "bg-card shadow text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              <Zap className="w-3.5 h-3.5" /> Quick · 30 s
+            </button>
+            <button
+              onClick={() => setQuickMode(false)}
+              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${!quickMode ? "bg-card shadow text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              <Target className="w-3.5 h-3.5" /> Deep · 3 angles
+            </button>
+          </div>
         </div>
 
         {!result && (
-          <Card className="overflow-hidden">
-            <CardContent className="p-6">
+          <Card className="overflow-hidden border-2 border-border/60 shadow-xl bg-card/90 backdrop-blur">
+            <CardContent className="p-4 sm:p-6">
               <Tabs value={tab} onValueChange={(v) => setTab(v as "scan" | "upload")}>
-                <TabsList className="grid w-full grid-cols-2 mb-6">
-                  <TabsTrigger value="scan"><ScanFace className="w-4 h-4 mr-2" /> Live scan</TabsTrigger>
-                  <TabsTrigger value="upload"><Upload className="w-4 h-4 mr-2" /> Upload photos</TabsTrigger>
+                <TabsList className="grid w-full grid-cols-2 mb-5 sm:mb-6 h-11 rounded-xl bg-muted/40 p-1">
+                  <TabsTrigger value="scan" className="rounded-lg gap-2 data-[state=active]:shadow"><ScanFace className="w-4 h-4" /> Live scan</TabsTrigger>
+                  <TabsTrigger value="upload" className="rounded-lg gap-2 data-[state=active]:shadow"><Upload className="w-4 h-4" /> Upload photos</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="scan">
-                  <div className="grid grid-cols-3 gap-3 mb-5">
-                    {ANGLES.map((a, i) => {
-                      const captured = !!angles[a.id]; const active = activeAngle === a.id
-                      return (
-                        <button key={a.id} onClick={() => setActiveAngle(a.id)}
-                          className={`relative rounded-xl border-2 p-3 text-left transition ${
-                            captured ? "border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30" :
-                            active ? "border-primary ring-2 ring-primary/30 bg-primary/5" : "border-border"
-                          }`}>
-                          <div className="flex items-center justify-between mb-1">
-                            <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Step {i + 1}</div>
-                            {captured ? <CheckCircle2 className="w-4 h-4 text-emerald-500" /> : active ? <div className="w-2 h-2 rounded-full bg-primary animate-pulse" /> : null}
+                  {/* Compact horizontal stepper — only show if Deep mode (3 angles) */}
+                  {!quickMode && (
+                    <div className="flex items-center justify-center gap-1 sm:gap-2 mb-5">
+                      {ANGLES.map((a, i) => {
+                        const captured = !!angles[a.id]
+                        const active = activeAngle === a.id
+                        return (
+                          <div key={a.id} className="flex items-center gap-1 sm:gap-2">
+                            <button
+                              onClick={() => setActiveAngle(a.id)}
+                              className={`relative flex items-center gap-2 px-3 sm:px-4 h-10 rounded-full text-xs sm:text-sm font-semibold transition-all ${
+                                captured
+                                  ? "bg-emerald-500 text-white shadow-md"
+                                  : active
+                                  ? "bg-primary text-primary-foreground shadow-md ring-4 ring-primary/20"
+                                  : "bg-muted text-muted-foreground hover:bg-muted/80"
+                              }`}
+                            >
+                              <span className={`w-5 h-5 rounded-full text-[10px] flex items-center justify-center font-bold ${captured ? "bg-white/20" : active ? "bg-white/20" : "bg-background border border-border"}`}>
+                                {captured ? "✓" : i + 1}
+                              </span>
+                              <span className="hidden sm:inline">{a.label}</span>
+                              <span className="sm:hidden">{a.emoji}</span>
+                            </button>
+                            {i < ANGLES.length - 1 && (
+                              <div className={`w-4 sm:w-8 h-0.5 rounded-full transition ${angles[a.id] ? "bg-emerald-400" : "bg-border"}`} />
+                            )}
                           </div>
-                          <div className="font-semibold text-sm flex items-center gap-1"><span>{a.emoji}</span> {a.label}</div>
-                          <div className="text-xs text-muted-foreground">{a.hint}</div>
-                          {captured && angles[a.id] && (
-                            <img src={angles[a.id]!} alt="" className="absolute -bottom-2 -right-2 w-12 h-12 rounded-lg object-cover border-2 border-white shadow" />
-                          )}
-                        </button>
-                      )
-                    })}
-                  </div>
+                        )
+                      })}
+                    </div>
+                  )}
 
-                  <div className="relative rounded-2xl bg-black overflow-hidden mb-4 aspect-[4/3] mx-auto max-w-2xl">
-                    <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
-                    <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
-                    <canvas ref={captureRef} className="hidden" />
-                    <canvas ref={analyzerRef} className="hidden" />
+                  {/* Camera frame with gradient border */}
+                  <div className="relative rounded-2xl p-[2px] bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 mb-4 mx-auto max-w-2xl shadow-2xl shadow-primary/20">
+                    <div className="relative rounded-[14px] bg-black overflow-hidden aspect-[4/3]">
+                      <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
+                      <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+                      <canvas ref={captureRef} className="hidden" />
+                      <canvas ref={analyzerRef} className="hidden" />
 
                     {stream && (
                       <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
@@ -631,12 +687,23 @@ export function FaceScanWizard() {
                     )}
 
                     {!stream && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 to-slate-800">
-                        <ScanFace className="w-16 h-16 text-blue-400 mb-3" />
-                        <Button size="lg" onClick={startCamera}><Camera className="w-4 h-4 mr-2" /> Enable camera</Button>
-                        <p className="text-xs text-slate-400 mt-3">Frames are processed locally — your video never leaves your device until you press Analyze.</p>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 text-center">
+                        <div className="relative mb-4">
+                          <div className="absolute inset-0 bg-primary/40 rounded-full blur-2xl animate-pulse" />
+                          <div className="relative w-20 h-20 rounded-2xl bg-gradient-to-br from-primary to-fuchsia-500 flex items-center justify-center shadow-2xl">
+                            <ScanFace className="w-10 h-10 text-white" />
+                          </div>
+                        </div>
+                        <h3 className="text-white text-xl font-bold mb-1">Tap to enable camera</h3>
+                        <p className="text-slate-400 text-xs sm:text-sm mb-5 max-w-sm">
+                          Frames stay on your device. Nothing is uploaded until you press Analyze.
+                        </p>
+                        <Button size="lg" onClick={startCamera} className="rounded-xl gap-2 bg-white text-slate-900 hover:bg-slate-100 font-semibold shadow-xl px-6 h-12">
+                          <Camera className="w-4 h-4" /> Enable camera
+                        </Button>
                       </div>
                     )}
+                    </div>
                   </div>
 
                   {stream && (
@@ -659,8 +726,8 @@ export function FaceScanWizard() {
                 </TabsContent>
 
                 <TabsContent value="upload">
-                  <div className="grid md:grid-cols-3 gap-4">
-                    {ANGLES.map((a) => (
+                  <div className={`grid gap-4 ${quickMode ? "grid-cols-1 max-w-sm mx-auto" : "md:grid-cols-3"}`}>
+                    {visibleAngles.map((a) => (
                       <label key={a.id} className="cursor-pointer">
                         <div className="rounded-xl border-2 border-dashed border-border hover:border-primary aspect-square overflow-hidden flex items-center justify-center relative">
                           {angles[a.id] ? (
@@ -681,10 +748,13 @@ export function FaceScanWizard() {
               </Tabs>
 
               <div className="mt-6 flex flex-wrap items-center gap-3 justify-between">
-                <div className="text-sm text-muted-foreground">{filledCount}/3 angles captured · more = higher confidence</div>
+                <div className="text-sm text-muted-foreground">
+                  {filledCount}/{requiredCount} {quickMode ? "photo" : "angles"} captured
+                  {!quickMode && filledCount > 0 && " · more = higher confidence"}
+                </div>
                 <div className="flex gap-2">
                   <Button variant="outline" onClick={reset}><RefreshCw className="w-4 h-4 mr-2" /> Reset</Button>
-                  <Button onClick={analyze} disabled={analyzing || filledCount === 0} size="lg">
+                  <Button onClick={analyze} disabled={analyzing || filledCount === 0} size="lg" className="rounded-xl shadow-lg shadow-primary/30">
                     {analyzing ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Analyzing…</> :
                       <><Sparkles className="w-4 h-4 mr-2" /> Analyze {filledCount > 1 ? `${filledCount} angles` : "photo"}</>}
                   </Button>
