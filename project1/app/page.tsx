@@ -16,7 +16,7 @@ import { MobileBottomNav } from "@/components/mobile-bottom-nav"
 
 export default function Home() {
   return (
-    <main className="min-h-screen pb-16 md:pb-0">
+    <main className="min-h-screen pb-28 md:pb-0">
       <Navbar />
       <SectionDots />
 

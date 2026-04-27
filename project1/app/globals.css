@@ -239,6 +239,13 @@ html {
 section[id] {
   scroll-margin-top: 80px;
 }
+@media (max-width: 768px) {
+  section[id] {
+    scroll-margin-top: 72px;
+    /* Reserve room above bottom nav when scrolled to */
+    scroll-margin-bottom: 96px;
+  }
+}
 
 /* Hide scrollbar (used in horizontal pill rows on mobile) */
 .scrollbar-none {
@@ -254,6 +261,9 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  /* Prevent any rogue element from causing horizontal scroll on mobile */
+  overflow-x: clip;
+  max-width: 100vw;
 }
 body {
   /* Prevent iOS rubber-band white flash */

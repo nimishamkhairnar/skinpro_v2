@@ -287,7 +287,7 @@ export function AiDoctorChat() {
     <>
       {/* === Floating action button === */}
       {!open && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex items-end gap-2">
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 flex items-end gap-2">
           {/* Teaser speech bubble */}
           {teaserIdx >= 0 && (
             <div
