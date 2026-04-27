@@ -54,12 +54,15 @@ except Exception:  # pragma: no cover
     _HAS_CV2 = False
 
 try:
-    # tflite-runtime is the lighter package; tensorflow.lite is the fallback
+    # Prefer lighter runtimes; fall back through the chain.
     try:
         from tflite_runtime.interpreter import Interpreter  # type: ignore
     except Exception:
-        import tensorflow as _tf  # type: ignore
-        Interpreter = _tf.lite.Interpreter  # type: ignore
+        try:
+            from ai_edge_litert.interpreter import Interpreter  # type: ignore
+        except Exception:
+            import tensorflow as _tf  # type: ignore
+            Interpreter = _tf.lite.Interpreter  # type: ignore
     _HAS_TFLITE = True
 except Exception:  # pragma: no cover
     Interpreter = None  # type: ignore

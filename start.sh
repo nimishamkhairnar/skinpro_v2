@@ -1,8 +1,5 @@
 #!/bin/bash
 set -e
-echo "Changing directory to project1/ml..."
 cd project1/ml
-echo "Installing Python dependencies..."
-pip install -r requirements.txt
-echo "Starting backend server..."
-python server.py
+echo "Starting backend server with gunicorn on port ${PORT:-8080}..."
+exec gunicorn -w 1 -k gthread --threads 4 -b 0.0.0.0:${PORT:-8080} --timeout 120 server:app
