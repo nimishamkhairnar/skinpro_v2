@@ -283,57 +283,30 @@ export function AiDoctorChat() {
           <button
             onClick={() => setOpen(true)}
             aria-label="Open AI skincare assistant"
-            className="relative group w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full active:scale-90 transition-all duration-300"
+            className="relative group w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-2xl active:scale-90 transition-all duration-300"
           >
-            {/* Soft glow shadow on the floor */}
-            <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-12 h-3 bg-black/30 dark:bg-black/60 blur-md rounded-full opacity-60" />
-            {/* Outer aurora halo */}
-            <span className="absolute -inset-3 rounded-full bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 opacity-40 blur-2xl group-hover:opacity-70 transition-opacity duration-500 animate-pulse-glow" />
-            {/* Conic ring */}
+            {/* Soft floor shadow */}
+            <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-10 h-2.5 bg-black/40 blur-md rounded-full opacity-50" />
+            {/* Brand aurora halo */}
+            <span className="absolute -inset-2 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 opacity-40 blur-xl group-hover:opacity-70 transition-opacity duration-500" />
+            {/* === Brand logo tile (matches navbar) === */}
             <span
-              aria-hidden
-              className="absolute -inset-[3px] rounded-full opacity-80"
+              className="absolute inset-0 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center overflow-hidden"
               style={{
-                background: "conic-gradient(from 0deg, #6366f1, #ec4899, #f59e0b, #10b981, #6366f1)",
-                animation: "spin 8s linear infinite",
-                WebkitMask: "radial-gradient(circle, transparent 64%, black 65%)",
-                mask: "radial-gradient(circle, transparent 64%, black 65%)",
-              }}
-            />
-            {/* === 3D Glass Orb === */}
-            <span
-              className="absolute inset-0 rounded-full overflow-hidden"
-              style={{
-                background: "radial-gradient(circle at 30% 25%, rgba(255,255,255,0.95) 0%, rgba(186,130,255,0.85) 22%, rgba(99,102,241,0.95) 55%, rgba(67,56,202,1) 100%)",
-                boxShadow: "inset 0 -6px 14px rgba(0,0,0,0.35), inset 0 6px 12px rgba(255,255,255,0.45), 0 12px 28px rgba(99,102,241,0.55), 0 4px 10px rgba(236,72,153,0.4)",
+                boxShadow: "0 10px 28px -6px rgba(99,102,241,0.55), 0 4px 10px rgba(236,72,153,0.35), inset 0 1px 0 rgba(255,255,255,0.4)",
               }}
             >
-              {/* glossy highlight (top) */}
-              <span
-                aria-hidden
-                className="absolute top-1.5 left-1/2 -translate-x-1/2 w-9 h-3.5 rounded-full opacity-80 blur-[1px]"
-                style={{ background: "linear-gradient(to bottom, rgba(255,255,255,0.95), rgba(255,255,255,0))" }}
-              />
-              {/* glossy highlight (bottom rim) */}
-              <span
-                aria-hidden
-                className="absolute bottom-1 left-1/2 -translate-x-1/2 w-10 h-2 rounded-full opacity-30 blur-[1px]"
-                style={{ background: "linear-gradient(to top, rgba(255,255,255,0.7), rgba(255,255,255,0))" }}
-              />
-              {/* center icon */}
-              <span className="absolute inset-0 flex items-center justify-center">
-                <span className="relative flex items-center justify-center w-9 h-9 rounded-full bg-white/15 backdrop-blur-sm" style={{ boxShadow: "inset 0 1px 2px rgba(255,255,255,0.5), inset 0 -1px 2px rgba(0,0,0,0.25)" }}>
-                  <Sparkles className="w-5 h-5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" strokeWidth={2.4} />
-                </span>
-              </span>
+              {/* glossy top highlight */}
+              <span aria-hidden className="absolute inset-x-2 top-1 h-1/2 rounded-2xl opacity-50" style={{ background: "linear-gradient(to bottom, rgba(255,255,255,0.6), transparent)" }} />
+              <Sparkles className="relative w-6 h-6 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]" strokeWidth={2.4} />
             </span>
             {/* Online dot */}
-            <span className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-white shadow-md">
+            <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-background shadow-md">
               <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-70" />
             </span>
             {/* Unread dot */}
             {messages.length > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 ring-2 ring-background shadow-lg flex items-center justify-center text-[9px] font-extrabold text-white">
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 ring-2 ring-background shadow-lg flex items-center justify-center text-[9px] font-extrabold text-white">
                 {Math.min(messages.filter((m) => m.role === "assistant" && m.text).length, 9)}
               </span>
             )}
@@ -341,19 +314,19 @@ export function AiDoctorChat() {
         </div>
       )}
 
-      {/* === Mobile backdrop (frozen ice tint) === */}
+      {/* === Mobile backdrop === */}
       {open && (
         <div
           onClick={() => setOpen(false)}
           className="fixed inset-0 z-40 backdrop-blur-md animate-fade-in"
           style={{
             animationDuration: "0.2s",
-            background: "radial-gradient(ellipse at center, rgba(15,23,42,0.55) 0%, rgba(2,6,23,0.75) 100%)",
+            background: "radial-gradient(ellipse at center, rgba(2,6,23,0.6) 0%, rgba(2,6,23,0.85) 100%)",
           }}
         />
       )}
 
-      {/* === Chat panel — ICE GLASS THEME === */}
+      {/* === Chat panel — PROFESSIONAL DARK THEME === */}
       {open && (
         <div
           ref={panelRef}
@@ -361,62 +334,57 @@ export function AiDoctorChat() {
                      left-0 right-0 top-0
                      sm:inset-auto sm:right-6 sm:top-auto sm:left-auto sm:bottom-6
                      sm:w-[420px]
-                     sm:rounded-[28px] sm:border sm:border-white/30 dark:sm:border-white/10
-                     animate-slide-up-mobile"
+                     sm:rounded-[24px] sm:border sm:border-white/10
+                     animate-slide-up-mobile text-slate-100"
           style={{
             animationDuration: "0.36s",
-            // Mobile: lock to visual viewport height so keyboard never leaves a gap.
-            // Desktop: fixed pixel height capped to viewport.
             height: vh != null
               ? `${vh}px`
               : (typeof window !== "undefined" && window.innerWidth >= 640) ? "680px" : "100dvh",
             maxHeight: (typeof window !== "undefined" && window.innerWidth >= 640) ? "calc(100vh - 3rem)" : undefined,
             paddingTop: "env(safe-area-inset-top, 0px)",
             transition: "height 0.18s ease-out",
-            // Frosted glass background
-            background: "linear-gradient(180deg, rgba(255,255,255,0.72) 0%, rgba(241,245,249,0.85) 50%, rgba(226,232,240,0.92) 100%)",
-            backdropFilter: "blur(40px) saturate(180%)",
-            WebkitBackdropFilter: "blur(40px) saturate(180%)",
-            boxShadow: "0 30px 80px -20px rgba(2,6,23,0.45), 0 8px 32px -8px rgba(99,102,241,0.25), inset 0 1px 0 rgba(255,255,255,0.6)",
+            // Deep professional slate background
+            background: "linear-gradient(180deg, #0f172a 0%, #111827 50%, #0b1224 100%)",
+            boxShadow: "0 30px 80px -20px rgba(0,0,0,0.7), 0 8px 32px -8px rgba(99,102,241,0.25)",
           }}
         >
-          {/* dark mode glass overlay */}
-          <div className="absolute inset-0 pointer-events-none dark:block hidden" style={{ background: "linear-gradient(180deg, rgba(15,23,42,0.85) 0%, rgba(2,6,23,0.92) 100%)" }} />
-          {/* ice crystal sheen overlays */}
-          <div className="absolute inset-0 pointer-events-none opacity-60" style={{ background: "radial-gradient(80% 50% at 0% 0%, rgba(186,230,253,0.45) 0%, transparent 60%), radial-gradient(80% 50% at 100% 100%, rgba(221,214,254,0.35) 0%, transparent 60%)" }} />
-          <div className="absolute inset-0 pointer-events-none mesh-dots opacity-[0.06]" />
-          {/* === Premium aurora header (frosted ice) === */}
-          <div className="relative shrink-0 overflow-hidden text-white">
-            <div className="absolute inset-0" style={{ background: "linear-gradient(135deg, #1e3a8a 0%, #4338ca 40%, #7c3aed 75%, #db2777 100%)" }} />
-            <div className="absolute inset-0 opacity-60" style={{ background: "radial-gradient(120% 80% at 0% 0%, rgba(56,189,248,0.5) 0%, transparent 60%), radial-gradient(120% 80% at 100% 100%, rgba(244,114,182,0.5) 0%, transparent 60%)" }} />
-            {/* ice crystals top sheen */}
-            <div className="absolute inset-x-0 top-0 h-1/2 opacity-50" style={{ background: "linear-gradient(180deg, rgba(255,255,255,0.35), transparent)" }} />
-            <div className="absolute inset-0 mesh-dots opacity-15" />
+          {/* subtle brand sheen */}
+          <div className="absolute inset-0 pointer-events-none opacity-40" style={{ background: "radial-gradient(80% 40% at 100% 0%, rgba(99,102,241,0.25) 0%, transparent 60%), radial-gradient(70% 35% at 0% 100%, rgba(236,72,153,0.18) 0%, transparent 60%)" }} />
+          <div className="absolute inset-0 pointer-events-none mesh-dots opacity-[0.04]" />
+          {/* === Professional header === */}
+          <div className="relative shrink-0 overflow-hidden text-white border-b border-white/10">
+            <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(15,23,42,0.95) 0%, rgba(15,23,42,0.7) 100%)" }} />
+            <div className="absolute inset-0 opacity-50" style={{ background: "radial-gradient(120% 100% at 0% 0%, rgba(99,102,241,0.25) 0%, transparent 60%), radial-gradient(120% 100% at 100% 100%, rgba(236,72,153,0.18) 0%, transparent 60%)" }} />
 
-            {/* iOS-style drag handle on mobile */}
+            {/* drag handle on mobile */}
             <div className="sm:hidden flex justify-center pt-2 pb-1 relative">
-              <div className="w-10 h-1 rounded-full bg-white/40" />
+              <div className="w-10 h-1 rounded-full bg-white/25" />
             </div>
 
             <div className="relative px-4 py-3 sm:p-4 flex items-center justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="relative w-12 h-12 sm:w-12 sm:h-12 shrink-0">
-                  <div className="absolute inset-0 rounded-2xl bg-white/15 backdrop-blur ring-1 ring-white/30" />
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <Stethoscope className="w-6 h-6" strokeWidth={2.4} />
+                {/* Brand logo (same as navbar) */}
+                <div className="relative w-11 h-11 shrink-0">
+                  <div
+                    className="absolute inset-0 rounded-xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center overflow-hidden"
+                    style={{ boxShadow: "0 6px 18px -4px rgba(99,102,241,0.55), inset 0 1px 0 rgba(255,255,255,0.35)" }}
+                  >
+                    <span aria-hidden className="absolute inset-x-1.5 top-1 h-1/2 rounded-xl opacity-50" style={{ background: "linear-gradient(to bottom, rgba(255,255,255,0.6), transparent)" }} />
+                    <Sparkles className="relative w-5 h-5 text-white" strokeWidth={2.4} />
                   </div>
-                  <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-blue-600">
-                    <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-75" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-slate-900">
+                    <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-70" />
                   </span>
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <div className="font-extrabold text-base leading-tight truncate">SkinInsight AI</div>
-                    <span className="px-1.5 py-0.5 rounded-md bg-white/20 backdrop-blur text-[9px] font-bold tracking-widest">PRO</span>
+                    <div className="font-extrabold text-[15px] leading-tight truncate">SkinInsight <span className="gradient-text-aurora">AI</span></div>
+                    <span className="px-1.5 py-0.5 rounded-md bg-white/10 border border-white/15 text-[9px] font-bold tracking-widest text-white/90">PRO</span>
                   </div>
-                  <div className="text-[11px] opacity-90 flex items-center gap-1.5 mt-0.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300" />
-                    <span className="font-semibold truncate">
+                  <div className="text-[11px] text-slate-300 flex items-center gap-1.5 mt-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <span className="font-medium truncate">
                       {streaming ? "Typing…" : lastAnalysis ? "Personalised to your scan" : "Online · ready to chat"}
                     </span>
                   </div>
@@ -427,7 +395,7 @@ export function AiDoctorChat() {
                   <button
                     onClick={clearChat}
                     aria-label="New chat"
-                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 active:scale-95 transition text-slate-200"
                     title="New chat"
                   >
                     <RefreshCw className="w-4 h-4" />
@@ -436,7 +404,7 @@ export function AiDoctorChat() {
                 <button
                   onClick={() => setOpen(false)}
                   aria-label="Close chat"
-                  className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition"
+                  className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 active:scale-95 transition text-slate-200"
                 >
                   <X className="w-4.5 h-4.5" />
                 </button>
@@ -459,26 +427,26 @@ export function AiDoctorChat() {
                       <Sparkles className="w-10 h-10 text-white" />
                     </div>
                   </div>
-                  <div className="font-extrabold text-xl text-foreground tracking-tight">Hey, I'm your skin coach</div>
-                  <div className="text-sm text-muted-foreground mt-2 max-w-[280px] mx-auto leading-relaxed">
+                  <div className="font-extrabold text-xl text-white tracking-tight">Hey, I'm your skin coach</div>
+                  <div className="text-sm text-slate-300 mt-2 max-w-[280px] mx-auto leading-relaxed">
                     {lastAnalysis
                       ? "I've read your latest scan — every reply is tailored to you."
                       : "Run a scan first, or ask me anything about skincare."}
                   </div>
 
                   {lastAnalysis && (
-                    <div className="mt-5 mx-auto max-w-[300px] rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/5 via-fuchsia-500/5 to-amber-500/5 p-3.5 text-left shadow-soft">
+                    <div className="mt-5 mx-auto max-w-[300px] rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 text-left shadow-soft backdrop-blur-sm">
                       <div className="flex items-center gap-1.5 mb-2">
-                        <Zap className="w-3 h-3 text-primary" fill="currentColor" />
-                        <div className="text-[10px] uppercase tracking-[0.15em] text-primary font-extrabold">From your scan</div>
+                        <Zap className="w-3 h-3 text-indigo-300" fill="currentColor" />
+                        <div className="text-[10px] uppercase tracking-[0.15em] text-indigo-300 font-extrabold">From your scan</div>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <div className="rounded-xl bg-card/80 p-2 border border-border/40">
-                          <div className="text-[9px] uppercase tracking-wider text-muted-foreground font-bold">Type</div>
-                          <div className="font-extrabold text-sm capitalize truncate">{lastAnalysis.skinType?.label}</div>
+                        <div className="rounded-xl bg-white/[0.04] p-2 border border-white/10">
+                          <div className="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Type</div>
+                          <div className="font-extrabold text-sm capitalize truncate text-slate-100">{lastAnalysis.skinType?.label}</div>
                         </div>
-                        <div className="rounded-xl bg-card/80 p-2 border border-border/40">
-                          <div className="text-[9px] uppercase tracking-wider text-muted-foreground font-bold">Score</div>
+                        <div className="rounded-xl bg-white/[0.04] p-2 border border-white/10">
+                          <div className="text-[9px] uppercase tracking-wider text-slate-400 font-bold">Score</div>
                           <div className="font-extrabold text-sm gradient-text-aurora">{Math.round(lastAnalysis.overallScore)}</div>
                         </div>
                       </div>
@@ -499,8 +467,8 @@ export function AiDoctorChat() {
                     style={{ animationDuration: "0.28s" }}
                   >
                     {!isUser && (
-                      <div className={`shrink-0 w-7 h-7 rounded-full bg-gradient-to-br from-blue-600 via-indigo-600 to-fuchsia-600 flex items-center justify-center shadow-md ${showAvatar ? "" : "opacity-0"}`}>
-                        <Bot className="w-3.5 h-3.5 text-white" strokeWidth={2.6} />
+                      <div className={`shrink-0 w-7 h-7 rounded-lg bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center shadow-md ${showAvatar ? "" : "opacity-0"}`}>
+                        <Sparkles className="w-3.5 h-3.5 text-white" strokeWidth={2.6} />
                       </div>
                     )}
                     <div className={`flex flex-col ${isUser ? "items-end" : "items-start"} max-w-[80%]`}>
@@ -508,7 +476,7 @@ export function AiDoctorChat() {
                         className={`rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
                           isUser
                             ? "text-white rounded-br-md"
-                            : "text-foreground rounded-bl-md border border-white/40 dark:border-white/10"
+                            : "text-slate-100 rounded-bl-md border border-white/10"
                         }`}
                         style={{
                           wordBreak: "break-word",
@@ -516,32 +484,32 @@ export function AiDoctorChat() {
                           ...(isUser
                             ? {
                                 background: "linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)",
-                                boxShadow: "0 4px 14px rgba(168,85,247,0.35), inset 0 1px 0 rgba(255,255,255,0.25)",
+                                boxShadow: "0 4px 14px rgba(168,85,247,0.35), inset 0 1px 0 rgba(255,255,255,0.2)",
                               }
                             : {
-                                background: "linear-gradient(180deg, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0.65) 100%)",
-                                backdropFilter: "blur(20px) saturate(180%)",
-                                WebkitBackdropFilter: "blur(20px) saturate(180%)",
-                                boxShadow: "0 2px 12px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.7)",
+                                background: "linear-gradient(180deg, rgba(30,41,59,0.85) 0%, rgba(15,23,42,0.85) 100%)",
+                                backdropFilter: "blur(12px)",
+                                WebkitBackdropFilter: "blur(12px)",
+                                boxShadow: "0 2px 12px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.06)",
                               }),
                         }}
                       >
                         {isStreamingThis ? (
                           <span className="flex items-center gap-1.5 py-0.5">
-                            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-bounce" style={{ animationDelay: "0ms" }} />
-                            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-bounce" style={{ animationDelay: "120ms" }} />
-                            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 animate-bounce" style={{ animationDelay: "240ms" }} />
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "0ms" }} />
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "120ms" }} />
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-400 animate-bounce" style={{ animationDelay: "240ms" }} />
                           </span>
                         ) : (
                           m.text
                         )}
                       </div>
-                      <div className={`text-[10px] text-muted-foreground/70 mt-1 px-1 font-medium ${isUser ? "text-right" : ""}`}>
+                      <div className={`text-[10px] text-slate-400 mt-1 px-1 font-medium ${isUser ? "text-right" : ""}`}>
                         {timeAgo(m.ts)}
                       </div>
                     </div>
                     {isUser && (
-                      <div className="shrink-0 w-7 h-7 rounded-full bg-gradient-to-br from-primary to-fuchsia-600 flex items-center justify-center shadow-md">
+                      <div className="shrink-0 w-7 h-7 rounded-lg bg-gradient-to-br from-slate-600 to-slate-700 border border-white/10 flex items-center justify-center shadow-md">
                         <UserIcon className="w-3.5 h-3.5 text-white" strokeWidth={2.6} />
                       </div>
                     )}
@@ -555,7 +523,7 @@ export function AiDoctorChat() {
           {showScrollDown && (
             <button
               onClick={() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight }}
-              className="absolute bottom-32 right-4 w-9 h-9 rounded-full bg-card border border-border shadow-elevated flex items-center justify-center hover:scale-110 transition z-10"
+              className="absolute bottom-32 right-4 w-9 h-9 rounded-full bg-slate-800 border border-white/10 shadow-elevated flex items-center justify-center hover:scale-110 transition z-10 text-slate-200"
               aria-label="Scroll to latest"
             >
               <ChevronDown className="w-4 h-4" />
@@ -570,13 +538,7 @@ export function AiDoctorChat() {
                   <button
                     key={p.text}
                     onClick={() => send(p.text)}
-                    className="snap-start shrink-0 inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-full border border-white/50 dark:border-white/10 hover:border-primary/50 active:scale-95 transition font-semibold whitespace-nowrap text-foreground"
-                    style={{
-                      background: "linear-gradient(180deg, rgba(255,255,255,0.85), rgba(255,255,255,0.6))",
-                      backdropFilter: "blur(16px) saturate(180%)",
-                      WebkitBackdropFilter: "blur(16px) saturate(180%)",
-                      boxShadow: "0 2px 8px rgba(15,23,42,0.05), inset 0 1px 0 rgba(255,255,255,0.7)",
-                    }}
+                    className="snap-start shrink-0 inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-full border border-white/10 hover:border-indigo-400/50 active:scale-95 transition font-semibold whitespace-nowrap text-slate-200 bg-white/[0.04] hover:bg-white/[0.08]"
                   >
                     <span className="text-sm leading-none">{p.icon}</span>
                     <span>{p.text}</span>
@@ -594,12 +556,7 @@ export function AiDoctorChat() {
                   <button
                     key={p.text}
                     onClick={() => send(p.text)}
-                    className="shrink-0 inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-full border border-primary/30 active:scale-95 transition font-bold text-primary whitespace-nowrap"
-                    style={{
-                      background: "linear-gradient(180deg, rgba(255,255,255,0.7), rgba(99,102,241,0.08))",
-                      backdropFilter: "blur(12px)",
-                      WebkitBackdropFilter: "blur(12px)",
-                    }}
+                    className="shrink-0 inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-full border border-indigo-400/30 active:scale-95 transition font-bold text-indigo-200 whitespace-nowrap bg-indigo-500/10 hover:bg-indigo-500/20"
                   >
                     <span>{p.icon}</span>
                     <span>{p.text}</span>
@@ -609,15 +566,15 @@ export function AiDoctorChat() {
             </div>
           )}
 
-          {/* === Input (frosted ice bar) === */}
+          {/* === Input bar === */}
           <div
-            className="relative shrink-0 border-t border-white/40 dark:border-white/10 px-3 py-2.5 sm:px-4 sm:py-3"
+            className="relative shrink-0 border-t border-white/10 px-3 py-2.5 sm:px-4 sm:py-3"
             style={{
-              background: "linear-gradient(180deg, rgba(255,255,255,0.7) 0%, rgba(255,255,255,0.85) 100%)",
-              backdropFilter: "blur(28px) saturate(180%)",
-              WebkitBackdropFilter: "blur(28px) saturate(180%)",
+              background: "linear-gradient(180deg, rgba(15,23,42,0.85) 0%, rgba(11,18,36,0.95) 100%)",
+              backdropFilter: "blur(16px)",
+              WebkitBackdropFilter: "blur(16px)",
               paddingBottom: vh != null ? "10px" : "calc(10px + env(safe-area-inset-bottom, 0px))",
-              boxShadow: "0 -4px 20px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.5)",
+              boxShadow: "0 -4px 20px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.05)",
             }}
           >
             <div className="flex items-end gap-2">
@@ -625,11 +582,7 @@ export function AiDoctorChat() {
                 onClick={clearChat}
                 aria-label="New chat"
                 disabled={messages.length === 0}
-                className="hidden sm:flex shrink-0 w-11 h-11 items-center justify-center rounded-2xl border border-white/50 dark:border-white/10 active:scale-95 transition disabled:opacity-40 disabled:pointer-events-none text-foreground/70 hover:text-foreground"
-                style={{
-                  background: "linear-gradient(180deg, rgba(255,255,255,0.85), rgba(255,255,255,0.55))",
-                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.7), 0 1px 4px rgba(15,23,42,0.05)",
-                }}
+                className="hidden sm:flex shrink-0 w-11 h-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] active:scale-95 transition disabled:opacity-40 disabled:pointer-events-none text-slate-300 hover:text-white"
                 title="New chat"
               >
                 <Plus className="w-4 h-4" />
@@ -646,12 +599,10 @@ export function AiDoctorChat() {
                     }
                   }}
                   placeholder="Ask about your skin…"
-                  className="min-h-[44px] max-h-[120px] resize-none text-[15px] rounded-2xl border border-white/60 dark:border-white/10 focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-primary/20 pr-3 py-2.5 placeholder:text-muted-foreground/70"
+                  className="min-h-[44px] max-h-[120px] resize-none text-[15px] rounded-2xl border border-white/10 focus-visible:border-indigo-400/60 focus-visible:ring-2 focus-visible:ring-indigo-400/20 pr-3 py-2.5 placeholder:text-slate-500 text-slate-100"
                   style={{
-                    background: "linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,255,255,0.75))",
-                    backdropFilter: "blur(12px) saturate(180%)",
-                    WebkitBackdropFilter: "blur(12px) saturate(180%)",
-                    boxShadow: "inset 0 1px 2px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.7)",
+                    background: "rgba(15,23,42,0.6)",
+                    boxShadow: "inset 0 1px 2px rgba(0,0,0,0.25)",
                   }}
                   rows={1}
                 />
@@ -663,18 +614,18 @@ export function AiDoctorChat() {
                 className="relative shrink-0 w-11 h-11 rounded-2xl text-white flex items-center justify-center active:scale-95 transition disabled:opacity-40 disabled:cursor-not-allowed disabled:saturate-50"
                 style={
                   !input.trim() || streaming
-                    ? { background: "linear-gradient(135deg, #94a3b8, #64748b)" }
+                    ? { background: "linear-gradient(135deg, #475569, #334155)" }
                     : {
                         background: "linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)",
-                        boxShadow: "0 6px 16px rgba(168,85,247,0.45), inset 0 1px 0 rgba(255,255,255,0.3)",
+                        boxShadow: "0 6px 16px rgba(168,85,247,0.45), inset 0 1px 0 rgba(255,255,255,0.25)",
                       }
                 }
               >
                 {streaming ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5 -ml-0.5" strokeWidth={2.4} />}
               </button>
             </div>
-            <div className="text-[10px] text-muted-foreground/70 text-center mt-1.5 font-medium">
-              AI guidance · not medical advice. Press <kbd className="px-1 py-0.5 rounded bg-white/60 dark:bg-white/10 text-[9px] font-bold">Enter</kbd> to send
+            <div className="text-[10px] text-slate-500 text-center mt-1.5 font-medium">
+              AI guidance · not medical advice. Press <kbd className="px-1 py-0.5 rounded bg-white/10 border border-white/10 text-[9px] font-bold text-slate-300">Enter</kbd> to send
             </div>
           </div>
         </div>
