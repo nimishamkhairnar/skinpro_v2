@@ -11,7 +11,8 @@ project1/skin_type_clean/
 project1/Skin-Disease-Detection-Team-Technophile-main/
 project1/ml/__pycache__/
 project1/ml/server_v3_backup.py
-ml/
+# Anchor to root only — do NOT exclude project1/ml/
+/ml/
 *.log
 *.pyc
 __pycache__/
