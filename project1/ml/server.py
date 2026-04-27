@@ -76,7 +76,7 @@ SKIN_TYPE_LABELS_PATH = os.path.join(HERE, "skin_type_labels.txt")
 PORT = int(os.environ.get("PORT", "5001"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 
-VERSION = "7.0.0-skincare-pro"
+VERSION = "7.1.0-skincare-pro"
 
 
 # ---------------------------------------------------------------------------
@@ -628,6 +628,110 @@ def _diet_and_lifestyle(concerns: Dict[str, float]) -> Dict[str, List[str]]:
 # ---------------------------------------------------------------------------
 # Core analysis
 # ---------------------------------------------------------------------------
+def _analyze_regions(rgb: np.ndarray, mask: np.ndarray) -> Dict[str, Dict[str, float]]:
+    """Split the face image into approximate facial regions and report
+    per-region oil/redness/dark-spot signals. Regions are geometric
+    approximations (we don't run face landmarking); good enough for guidance.
+        forehead = top 25%
+        cheeks   = middle band, left + right thirds
+        nose     = middle band, central third
+        chin     = bottom 25%
+    """
+    h, w = rgb.shape[:2]
+    regions = {
+        "forehead": (slice(0, int(h * 0.30)), slice(int(w * 0.10), int(w * 0.90))),
+        "left_cheek": (slice(int(h * 0.30), int(h * 0.70)), slice(int(w * 0.05), int(w * 0.35))),
+        "right_cheek": (slice(int(h * 0.30), int(h * 0.70)), slice(int(w * 0.65), int(w * 0.95))),
+        "nose": (slice(int(h * 0.30), int(h * 0.70)), slice(int(w * 0.40), int(w * 0.60))),
+        "chin": (slice(int(h * 0.70), h), slice(int(w * 0.20), int(w * 0.80))),
+    }
+    out: Dict[str, Dict[str, float]] = {}
+    for name, (rs, cs) in regions.items():
+        sub = rgb[rs, cs]
+        sub_mask = mask[rs, cs]
+        if sub.size == 0 or sub_mask.sum() < 50:
+            out[name] = {"oiliness": 0.0, "redness": 0.0, "spots": 0.0, "coverage": 0.0}
+            continue
+        oil, _ = _score_oiliness(sub, sub_mask)
+        red, _ = _score_redness(sub, sub_mask)
+        pig, _ = _score_pigmentation(sub, sub_mask)
+        coverage = round(float(sub_mask.sum()) / sub_mask.size * 100, 1)
+        out[name] = {
+            "oiliness": round(oil, 1),
+            "redness": round(red, 1),
+            "spots": round(pig, 1),
+            "coverage": coverage,
+        }
+    return out
+
+
+def _estimate_skin_age(concerns: Dict[str, float]) -> Dict[str, Any]:
+    """Rough visual skin-age estimate. Not a chronological prediction —
+    a 'how old does the skin look' index based on wrinkles, dullness, evenness."""
+    w = concerns.get("wrinkles", 0)
+    d = concerns.get("dullness", 0)
+    e = concerns.get("evenness", 100)
+    p = concerns.get("pigmentation", 0)
+    # base 22, add years for damage
+    base = 22 + (w * 0.35) + (d * 0.18) + ((100 - e) * 0.15) + (p * 0.12)
+    age = max(18, min(70, base))
+    band = "youthful" if age < 28 else "balanced" if age < 38 else "mature" if age < 50 else "advanced"
+    return {"estimate": int(round(age)), "band": band}
+
+
+def _build_severity_alerts(concerns: Dict[str, float], lesions: int) -> List[Dict[str, str]]:
+    alerts: List[Dict[str, str]] = []
+    if concerns.get("acne", 0) > 65 or lesions > 20:
+        alerts.append({"level": "high", "concern": "acne",
+                       "message": "Significant acne detected — consider seeing a dermatologist if no improvement in 8–12 weeks of consistent care."})
+    if concerns.get("redness", 0) > 60:
+        alerts.append({"level": "medium", "concern": "redness",
+                       "message": "Persistent redness can indicate a compromised barrier or rosacea — avoid harsh actives, focus on barrier repair."})
+    if concerns.get("pigmentation", 0) > 55:
+        alerts.append({"level": "medium", "concern": "pigmentation",
+                       "message": "Notable pigmentation — daily SPF 50 is your single most effective treatment."})
+    if concerns.get("dryness", 0) > 60:
+        alerts.append({"level": "medium", "concern": "dryness",
+                       "message": "Skin is showing dehydration — drink water and add ceramides/HA before more actives."})
+    if concerns.get("wrinkles", 0) > 50:
+        alerts.append({"level": "low", "concern": "wrinkles",
+                       "message": "Visible texture lines — retinoids + SPF + sleep are the proven combo."})
+    return alerts
+
+
+def _ingredient_priority(concerns: Dict[str, float], skin_type_label: str) -> List[Dict[str, Any]]:
+    """Build a ranked list of ingredients to look for, with the reason."""
+    catalog = {
+        "Niacinamide 5–10%": {"helps": ["oiliness", "redness", "pores", "pigmentation"], "tier": 1},
+        "Salicylic Acid 2%": {"helps": ["acne", "pores", "oiliness"], "tier": 1},
+        "Vitamin C 10–20%": {"helps": ["pigmentation", "dullness", "evenness"], "tier": 1},
+        "Hyaluronic Acid": {"helps": ["dryness", "hydration"], "tier": 1},
+        "Retinol / Retinal": {"helps": ["wrinkles", "pores", "pigmentation", "dullness"], "tier": 2},
+        "Azelaic Acid 10%": {"helps": ["redness", "acne", "pigmentation"], "tier": 2},
+        "Centella Asiatica (Cica)": {"helps": ["redness", "dryness"], "tier": 2},
+        "Ceramides + Cholesterol": {"helps": ["dryness", "redness", "hydration"], "tier": 1},
+        "Tranexamic Acid": {"helps": ["pigmentation", "evenness"], "tier": 2},
+        "SPF 50 (Broad spectrum)": {"helps": ["pigmentation", "wrinkles", "evenness", "redness"], "tier": 1},
+    }
+    scored: List[Tuple[float, str, Dict[str, Any]]] = []
+    for ing, info in catalog.items():
+        score = 0.0
+        reasons: List[str] = []
+        for c in info["helps"]:
+            v = concerns.get(c, 0)
+            if c in ("hydration", "evenness"):
+                v = 100 - v
+            if v >= 25:
+                score += v
+                reasons.append(c)
+        if score == 0:
+            continue
+        scored.append((score / max(1, info["tier"]), ing, {"helps": reasons, "score": round(score, 1)}))
+    scored.sort(key=lambda x: -x[0])
+    return [{"ingredient": ing, **meta} for _, ing, meta in scored[:6]]
+
+
+
 def analyze_image(pil_img: Image.Image) -> Dict[str, Any]:
     t0 = time.time()
     pil_img = _resize_for_analysis(pil_img, max_side=800)
@@ -676,6 +780,11 @@ def analyze_image(pil_img: Image.Image) -> Dict[str, Any]:
     routine = _build_routine(skin_type["label"], concerns_raw)
     diet_lifestyle = _diet_and_lifestyle(concerns_raw)
 
+    regions = _analyze_regions(rgb, mask)
+    skin_age = _estimate_skin_age(concerns_raw)
+    severity_alerts = _build_severity_alerts(concerns_raw, lesion_count)
+    ingredient_priority = _ingredient_priority(concerns_raw, skin_type["label"])
+
     elapsed_ms = int((time.time() - t0) * 1000)
 
     return {
@@ -683,7 +792,11 @@ def analyze_image(pil_img: Image.Image) -> Dict[str, Any]:
         "elapsed_ms": elapsed_ms,
         "validation": validation,
         "skin_type": skin_type,
+        "skin_age": skin_age,
         "concerns": concerns,
+        "regions": regions,
+        "severity_alerts": severity_alerts,
+        "ingredient_priority": ingredient_priority,
         "lesion_count": lesion_count,
         "overall_score": round(overall, 1),
         "heatmap": heatmap,
@@ -758,8 +871,20 @@ def _ensemble_analyses(results: List[Dict[str, Any]]) -> Dict[str, Any]:
 
     avg_overall = round(sum(r["overall_score"] for r in results) / n, 1)
     avg_lesions = int(round(sum(r["lesion_count"] for r in results) / n))
+    # Average skin age across angles
+    avg_age = int(round(sum(r.get("skin_age", {}).get("estimate", 25) for r in results) / n))
+    age_band = "youthful" if avg_age < 28 else "balanced" if avg_age < 38 else "mature" if avg_age < 50 else "advanced"
     # Use the best heatmap (front view = first by convention)
     primary = results[0]
+    # Average per-region scores too (best-effort, only when keys match)
+    region_keys = list((primary.get("regions") or {}).keys())
+    avg_regions: Dict[str, Dict[str, float]] = {}
+    for rk in region_keys:
+        sub_keys = list(primary["regions"][rk].keys())
+        avg_regions[rk] = {
+            sk: round(sum(r.get("regions", {}).get(rk, {}).get(sk, 0.0) for r in results) / n, 1)
+            for sk in sub_keys
+        }
     return {
         "version": VERSION,
         "angles_analyzed": n,
@@ -771,7 +896,11 @@ def _ensemble_analyses(results: List[Dict[str, Any]]) -> Dict[str, Any]:
             "scores": {k: round(v, 3) for k, v in avg_scores.items()},
             "agreement": round(agreement, 2),
         },
+        "skin_age": {"estimate": avg_age, "band": age_band},
         "concerns": avg_concerns,
+        "regions": avg_regions,
+        "severity_alerts": _build_severity_alerts(avg_concerns, avg_lesions),
+        "ingredient_priority": _ingredient_priority(avg_concerns, top_label.capitalize()),
         "lesion_count": avg_lesions,
         "overall_score": avg_overall,
         "heatmap": primary["heatmap"],
@@ -1058,49 +1187,64 @@ def chat():
 _PRODUCT_CATALOG: List[Dict[str, Any]] = [
     {"name": "CeraVe Foaming Facial Cleanser", "brand": "CeraVe", "price": "₹699", "tier": "drugstore",
      "concerns": ["oiliness", "acne"], "key_ingredients": ["niacinamide", "ceramides"],
-     "url": "https://www.cerave.com/skincare/cleansers/foaming-facial-cleanser"},
+     "image": "https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=cerave+foaming+facial+cleanser"},
     {"name": "Cetaphil Gentle Skin Cleanser", "brand": "Cetaphil", "price": "₹449", "tier": "drugstore",
      "concerns": ["dryness", "redness"], "key_ingredients": ["panthenol", "glycerin"],
-     "url": "https://www.cetaphil.com"},
+     "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=cetaphil+gentle+skin+cleanser"},
     {"name": "The Ordinary Niacinamide 10% + Zinc 1%", "brand": "The Ordinary", "price": "₹650", "tier": "affordable",
      "concerns": ["oiliness", "pores", "acne", "redness"], "key_ingredients": ["niacinamide", "zinc"],
-     "url": "https://theordinary.com"},
+     "image": "https://images.unsplash.com/photo-1611080626919-7cf5a9dbab12?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=the+ordinary+niacinamide"},
     {"name": "Minimalist Vitamin C 10%", "brand": "Minimalist", "price": "₹699", "tier": "affordable",
      "concerns": ["pigmentation", "dullness", "evenness"], "key_ingredients": ["vitamin c", "ferulic acid"],
-     "url": "https://beminimalist.co"},
+     "image": "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=minimalist+vitamin+c+10"},
     {"name": "Paula's Choice 2% BHA Liquid Exfoliant", "brand": "Paula's Choice", "price": "₹2,650", "tier": "premium",
-     "concerns": ["acne", "pores", "blackheads"], "key_ingredients": ["salicylic acid 2%"],
-     "url": "https://www.paulaschoice.com"},
+     "concerns": ["acne", "pores", "oiliness"], "key_ingredients": ["salicylic acid 2%"],
+     "image": "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=paulas+choice+2+bha"},
     {"name": "La Roche-Posay Effaclar Duo+", "brand": "La Roche-Posay", "price": "₹1,890", "tier": "premium",
      "concerns": ["acne", "pigmentation"], "key_ingredients": ["niacinamide", "salicylic acid", "lha"],
-     "url": "https://www.laroche-posay.us"},
+     "image": "https://images.unsplash.com/photo-1556228852-80b6e5eeff06?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=la+roche+posay+effaclar+duo"},
     {"name": "Beauty of Joseon Relief Sun SPF 50+", "brand": "Beauty of Joseon", "price": "₹1,200", "tier": "affordable",
      "concerns": ["wrinkles", "pigmentation", "evenness"], "key_ingredients": ["spf 50", "rice extract"],
-     "url": "https://beautyofjoseon.com"},
+     "image": "https://images.unsplash.com/photo-1556228841-a3c00427f7c8?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=beauty+of+joseon+relief+sun"},
     {"name": "La Roche-Posay Anthelios Ultra Light SPF 60", "brand": "La Roche-Posay", "price": "₹1,950", "tier": "premium",
      "concerns": ["wrinkles", "pigmentation", "evenness"], "key_ingredients": ["spf 60"],
-     "url": "https://www.laroche-posay.us"},
+     "image": "https://images.unsplash.com/photo-1556228578-8c89e6adf883?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=la+roche+posay+anthelios+spf60"},
     {"name": "Differin (Adapalene 0.1%) Gel", "brand": "Differin", "price": "₹950", "tier": "drugstore",
      "concerns": ["acne", "pores", "wrinkles"], "key_ingredients": ["adapalene 0.1%"],
-     "url": "https://www.differin.com"},
+     "image": "https://images.unsplash.com/photo-1620916566256-3aabe9c1c4f0?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=differin+adapalene+0.1+gel"},
     {"name": "The Inkey List Hyaluronic Acid Serum", "brand": "The Inkey List", "price": "₹790", "tier": "affordable",
      "concerns": ["dryness", "hydration"], "key_ingredients": ["hyaluronic acid", "matrixyl"],
-     "url": "https://theinkeylist.com"},
+     "image": "https://images.unsplash.com/photo-1571781926291-c477ebfd024b?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=inkey+list+hyaluronic+acid"},
     {"name": "CeraVe Moisturizing Cream", "brand": "CeraVe", "price": "₹1,150", "tier": "drugstore",
      "concerns": ["dryness", "hydration", "redness"], "key_ingredients": ["ceramides", "hyaluronic acid"],
-     "url": "https://www.cerave.com"},
+     "image": "https://images.unsplash.com/photo-1612817288484-6f916006741a?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=cerave+moisturizing+cream"},
     {"name": "The Ordinary Granactive Retinoid 2% Emulsion", "brand": "The Ordinary", "price": "₹1,200", "tier": "affordable",
      "concerns": ["wrinkles", "pigmentation", "pores"], "key_ingredients": ["retinoid"],
-     "url": "https://theordinary.com"},
+     "image": "https://images.unsplash.com/photo-1556228453-efd6c1ff04f6?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=the+ordinary+granactive+retinoid+2"},
     {"name": "Plum Green Tea Pore Cleansing Face Wash", "brand": "Plum", "price": "₹345", "tier": "drugstore",
      "concerns": ["oiliness", "acne", "pores"], "key_ingredients": ["green tea", "salicylic acid"],
-     "url": "https://plumgoodness.com"},
+     "image": "https://images.unsplash.com/photo-1591375275624-c1f9a11e8527?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=plum+green+tea+face+wash"},
     {"name": "Dot & Key Cica Calming Moisturizer", "brand": "Dot & Key", "price": "₹495", "tier": "affordable",
      "concerns": ["redness", "dryness"], "key_ingredients": ["centella asiatica", "ceramides"],
-     "url": "https://dotandkey.com"},
+     "image": "https://images.unsplash.com/photo-1631730486572-226d1f595b68?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=dot+and+key+cica+moisturizer"},
     {"name": "Minimalist Tranexamic 03%", "brand": "Minimalist", "price": "₹599", "tier": "affordable",
      "concerns": ["pigmentation", "evenness"], "key_ingredients": ["tranexamic acid", "niacinamide"],
-     "url": "https://beminimalist.co"},
+     "image": "https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?auto=format&fit=crop&w=600&q=70",
+     "url": "https://www.amazon.in/s?k=minimalist+tranexamic+03"},
 ]
 
 

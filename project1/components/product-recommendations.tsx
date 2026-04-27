@@ -14,6 +14,7 @@ interface Product {
   concerns: string[]
   key_ingredients: string[]
   url: string
+  image?: string
 }
 
 const TIERS = [
@@ -92,13 +93,24 @@ export function ProductRecommendations() {
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {items.map((p, i) => (
-            <Card key={i} className="hover:shadow-lg transition">
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between mb-2">
-                  <Badge variant="outline" className="text-xs">{p.brand}</Badge>
-                  <Badge variant="secondary" className="text-xs capitalize">{p.tier}</Badge>
+            <Card key={i} className="hover:shadow-lg transition overflow-hidden group">
+              <div className="relative w-full h-44 bg-gradient-to-br from-blue-100 via-emerald-50 to-purple-100 dark:from-slate-800 dark:via-slate-700 dark:to-slate-800 overflow-hidden">
+                {p.image && (
+                  <img
+                    src={p.image}
+                    alt={p.name}
+                    loading="lazy"
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none' }}
+                  />
+                )}
+                <div className="absolute top-2 left-2">
+                  <Badge variant="secondary" className="text-xs capitalize backdrop-blur bg-background/80">{p.tier}</Badge>
                 </div>
-                <h3 className="font-semibold leading-tight mb-1">{p.name}</h3>
+              </div>
+              <CardContent className="p-5">
+                <div className="text-xs text-muted-foreground uppercase tracking-wider mb-1">{p.brand}</div>
+                <h3 className="font-semibold leading-tight mb-1 line-clamp-2 min-h-[2.5rem]">{p.name}</h3>
                 <div className="text-lg font-bold text-primary mb-3">{p.price}</div>
                 <div className="flex flex-wrap gap-1 mb-3">
                   {p.key_ingredients.slice(0, 3).map((ing, j) => (
@@ -111,8 +123,8 @@ export function ProductRecommendations() {
                   ))}
                 </div>
                 <a href={p.url} target="_blank" rel="noopener noreferrer">
-                  <Button variant="outline" size="sm" className="w-full">
-                    <ExternalLink className="w-3 h-3 mr-1" /> View product
+                  <Button variant="default" size="sm" className="w-full">
+                    <ExternalLink className="w-3 h-3 mr-1" /> Buy now
                   </Button>
                 </a>
               </CardContent>
