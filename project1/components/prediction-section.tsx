@@ -17,6 +17,9 @@ interface PredictionResult {
   dietRecommendations: string[]
   lifestyleTips: string[]
   whenToConsultDoctor: string
+  heatmap?: string
+  heatmapMethod?: string
+  heatmapModel?: string
 }
 
 interface SkinTypeResult {
@@ -143,6 +146,9 @@ export function PredictionSection() {
           dietRecommendations: data.prediction.dietRecommendations,
           lifestyleTips: data.prediction.lifestyleTips,
           whenToConsultDoctor: data.prediction.whenToConsultDoctor,
+          heatmap: data.prediction.heatmap,
+          heatmapMethod: data.prediction.heatmapMethod,
+          heatmapModel: data.prediction.heatmapModel,
         })
         if (data.skinType) {
           setSkinTypeResult({
@@ -677,6 +683,40 @@ export function PredictionSection() {
                 </Card>
 
                 {/* When to Consult Doctor — only for non-healthy */}
+                {!result.isUncertain && result.heatmap && (
+                  <Card className="shadow-xl rounded-2xl overflow-hidden animate-scale-in delay-450 border-primary/20">
+                    <div className="h-1 bg-gradient-to-r from-primary/60 via-secondary to-primary/60" />
+                    <CardHeader className="pb-3">
+                      <CardTitle className="flex items-center gap-2.5 text-foreground">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary/15 to-secondary/15 flex items-center justify-center">
+                          <Sparkles className="w-5 h-5 text-primary" />
+                        </div>
+                        AI Focus Map (Grad-CAM)
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      <p className="text-muted-foreground text-sm leading-relaxed">
+                        This heatmap shows the regions the AI focused on when making its prediction.
+                        Warmer colors (red/yellow) indicate areas of higher importance, helping you
+                        understand <em>why</em> the model reached its conclusion.
+                      </p>
+                      <div className="rounded-xl overflow-hidden border border-border/50 bg-muted/30">
+                        <img
+                          src={result.heatmap}
+                          alt="Grad-CAM heatmap visualization"
+                          className="w-full h-auto block"
+                        />
+                      </div>
+                      {result.heatmapModel && (
+                        <p className="text-xs text-muted-foreground/70">
+                          Method: <span className="font-mono">{result.heatmapMethod || "grad_cam"}</span>
+                          {" · "}Model: <span className="font-mono">{result.heatmapModel}</span>
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                )}
+
                 {!result.isUncertain && result.disease !== "Healthy" && (
                   <Card className="shadow-xl rounded-2xl border-destructive/20 overflow-hidden animate-scale-in delay-500">
                     <div className="h-1 bg-gradient-to-r from-destructive/60 via-chart-4 to-destructive/60" />

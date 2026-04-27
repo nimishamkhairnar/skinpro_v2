@@ -266,6 +266,9 @@ export async function POST(request: NextRequest) {
         skin_type_confidence?: number
         disease?: string
         disease_confidence?: number
+        heatmap?: string
+        heatmap_method?: string
+        heatmap_model?: string
       }
       skin_detected?: {
         is_skin: boolean
@@ -358,6 +361,16 @@ export async function POST(request: NextRequest) {
 
     const diseaseInfo = diseaseDatabase[diseaseLabel] || diseaseDatabase["Healthy"]
 
+    // Grad-CAM heatmap from HuggingFace pretrained model (data:image/jpeg;base64,...)
+    const heatmap =
+      typeof gemini?.heatmap === "string" && gemini.heatmap.startsWith("data:")
+        ? (gemini.heatmap as string)
+        : undefined
+    const heatmapMethod =
+      typeof gemini?.heatmap_method === "string" ? (gemini.heatmap_method as string) : undefined
+    const heatmapModel =
+      typeof gemini?.heatmap_model === "string" ? (gemini.heatmap_model as string) : undefined
+
     const response: Record<string, unknown> = {
       success: true,
       prediction: {
@@ -369,6 +382,9 @@ export async function POST(request: NextRequest) {
         dietRecommendations: diseaseInfo.dietRecommendations,
         lifestyleTips: diseaseInfo.lifestyleTips,
         whenToConsultDoctor: diseaseInfo.whenToConsultDoctor,
+        heatmap,
+        heatmapMethod,
+        heatmapModel,
       },
     }
 

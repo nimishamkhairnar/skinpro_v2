@@ -2,7 +2,10 @@ numpy>=1.23
 pillow>=10.0
 flask>=3.0
 flask-cors>=4.0
-# TensorFlow includes the TFLite Interpreter API used by ml/predict.py.
-# Note: TensorFlow wheels may not be available for the newest Python versions
-# (e.g. Python 3.13). Use Python 3.11/3.12 for local inference.
+# TFLite skin type model (legacy backup)
 tensorflow>=2.13; python_version < "3.13"
+# v4: HuggingFace pretrained skin disease classifier + Grad-CAM
+# CPU-only PyTorch (smaller wheel for cloud deploy)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.1
+transformers>=4.40
