@@ -9,8 +9,8 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'SkinInsight AI Pro - AI-Powered Skin Disease Detection',
-  description: 'Advanced AI-powered skin disease detection platform with personalized diet and lifestyle recommendations. Get instant analysis and health insights.',
+  title: 'SkinInsight Pro — AI-Powered Skin Analysis & Personalized Routine',
+  description: 'Get an objective skin analysis from one photo: skin type, acne, pigmentation, redness, oiliness, dryness and more — with a personalized skincare routine, diet, and lifestyle plan.',
   icons: {
     icon: [
       {

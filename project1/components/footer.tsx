@@ -17,7 +17,7 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-muted-foreground max-w-md leading-relaxed text-sm sm:text-[15px]">
-              AI-powered skin disease detection platform providing instant analysis 
+              AI-powered skincare analysis platform providing instant insights 
               with personalized diet and lifestyle recommendations for better skin health.
             </p>
             <div className="flex items-center gap-3 mt-5 sm:mt-6">

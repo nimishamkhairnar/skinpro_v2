@@ -45,7 +45,7 @@ export function HowItWorks() {
             <span className="gradient-text">Better Skin Health</span>
           </h2>
           <p className="text-muted-foreground max-w-2xl mx-auto text-pretty text-base sm:text-lg">
-            Our AI-powered platform makes skin disease detection quick, easy, and accessible from anywhere.
+            Our AI-powered platform makes personalized skincare analysis quick, easy, and accessible from anywhere.
           </p>
         </div>
 

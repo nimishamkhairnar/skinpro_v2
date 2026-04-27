@@ -24,25 +24,46 @@ const skinTypes = [
 
 const diseases = [
   {
-    name: "Ringworm",
-    description: "A fungal infection causing a ring-shaped, red, itchy rash. Despite its name, it's not caused by a worm but by fungi.",
-    severity: "Mild",
+    name: "Acne & Blemishes",
+    description: "We detect inflamed spots and small lesions, count them, and recommend targeted ingredients like salicylic acid, niacinamide, and adapalene.",
+    severity: "Common",
     color: "bg-chart-1",
     gradient: "from-chart-1/10 to-transparent",
   },
   {
-    name: "Lupus",
-    description: "An autoimmune condition that can cause rashes (especially with sun exposure), joint pain, and fatigue. Requires medical evaluation.",
-    severity: "Moderate",
+    name: "Pigmentation",
+    description: "Dark spots and uneven tone are measured against your skin baseline. Get a brightening routine built around vitamin C, niacinamide, and SPF.",
+    severity: "Treatable",
     color: "bg-chart-4",
     gradient: "from-chart-4/10 to-transparent",
   },
   {
-    name: "Scalp Infections",
-    description: "Fungal or bacterial infections of the scalp that may lead to scaling, itching, redness, or patchy hair loss.",
-    severity: "Mild to Moderate",
+    name: "Redness & Sensitivity",
+    description: "Erythema is detected via Lab color analysis. Get a calming routine focused on centella, azelaic acid, and barrier-friendly products.",
+    severity: "Manageable",
     color: "bg-chart-2",
     gradient: "from-chart-2/10 to-transparent",
+  },
+  {
+    name: "Oiliness & Pores",
+    description: "Specular shine and pore visibility are quantified, with non-stripping product recommendations to balance sebum.",
+    severity: "Common",
+    color: "bg-chart-3",
+    gradient: "from-chart-3/10 to-transparent",
+  },
+  {
+    name: "Dryness & Dullness",
+    description: "Texture roughness and tone flatness are scored, with hydration-first routines featuring HA, glycerin, and ceramides.",
+    severity: "Common",
+    color: "bg-chart-5",
+    gradient: "from-chart-5/10 to-transparent",
+  },
+  {
+    name: "Fine Lines & Aging",
+    description: "Edge density measures early texture changes. Build a prevention routine with retinoids, peptides, and rigorous SPF.",
+    severity: "Preventable",
+    color: "bg-secondary",
+    gradient: "from-secondary/10 to-transparent",
   },
 ]
 
@@ -54,13 +75,14 @@ export function DiseaseInfoSection() {
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <div className="text-center mb-12 sm:mb-16">
-          <p className="text-primary font-semibold mb-2 text-sm uppercase tracking-wider">What We Detect</p>
+          <p className="text-primary font-semibold mb-2 text-sm uppercase tracking-wider">What We Analyze</p>
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground mb-4 text-balance">
-            Skin Types &amp; Conditions{" "}
-            <span className="gradient-text">We Identify</span>
+            Skin Type &amp; Skincare{" "}
+            <span className="gradient-text">Concerns We Score</span>
           </h2>
           <p className="text-muted-foreground max-w-2xl mx-auto text-pretty text-base sm:text-lg">
-            Our AI analyzes your skin to determine your skin type and check for common skin conditions.
+            We measure 10 skin attributes objectively from your photo — no medical diagnosis,
+            just data-driven skincare insights and a routine built around your real concerns.
           </p>
         </div>
 
@@ -87,13 +109,13 @@ export function DiseaseInfoSection() {
           </div>
         </div>
 
-        {/* Disease Detection */}
+        {/* Skin Concerns */}
         <div className="mb-10 sm:mb-12">
           <h3 className="text-lg sm:text-xl font-semibold text-foreground mb-5 sm:mb-6 flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-chart-4/10 flex items-center justify-center">
               <AlertTriangle className="w-4 h-4 text-chart-4" />
             </div>
-            Skin Condition Detection
+            Skin Concerns We Detect
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5 sm:gap-6 max-w-5xl mx-auto">
             {diseases.map((disease) => (
