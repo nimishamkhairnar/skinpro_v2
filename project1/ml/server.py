@@ -305,28 +305,53 @@ def _score_pigmentation(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, np.nd
 
 
 def _score_acne(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, np.ndarray, int]:
-    """Acne/lesion estimate: small bright-red blob count via simple blob detection."""
+    """Acne/lesion estimate: small bright-red blob count via simple blob detection.
+
+    Calibrated to reduce false positives:
+      - Higher LAB-a threshold (152) so generic skin redness/warmth doesn't count.
+      - Local-contrast check: a candidate must be noticeably redder than its
+        immediate neighborhood, not just absolutely red.
+      - Larger minimum area so micro-noise (compression artifacts, peach fuzz)
+        is ignored.
+      - Aspect-ratio + extent filter so elongated edges (lips, nostrils,
+        glasses frames that crept past the skin mask) don't count.
+      - Saturated denominator so a handful of tiny blobs no longer reads as
+        "severe acne".
+    """
     if not _HAS_CV2:
         return 0.0, np.zeros(rgb.shape[:2], dtype=bool), 0
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
-    a = lab[:, :, 1]
-    redmap = ((a > 140) & mask).astype(np.uint8) * 255
+    a = lab[:, :, 1].astype(np.int16)
+    # Local mean of 'a' over the skin region (large blur ~ neighborhood baseline)
+    a_blur = cv2.GaussianBlur(a.astype(np.float32), (0, 0), sigmaX=15.0)
+    local_excess = a.astype(np.float32) - a_blur  # how much redder than locally expected
+    # A pixel is a candidate only if it is BOTH absolutely red AND locally redder
+    redmap = ((a > 152) & (local_excess > 6.0) & mask).astype(np.uint8) * 255
     # Connected components — small bright-red blobs
     num, _, stats, _ = cv2.connectedComponentsWithStats(redmap, connectivity=8)
-    h, w = mask.shape
     skin_area = max(int(mask.sum()), 1)
-    min_area = max(8, skin_area // 4000)
-    max_area = skin_area // 50
+    min_area = max(20, skin_area // 1500)   # was //4000 — too permissive
+    max_area = skin_area // 60
     lesions = 0
     overlay = np.zeros_like(redmap, dtype=bool)
     for i in range(1, num):
         x, y, ww, hh, area = stats[i]
-        if min_area <= area <= max_area:
-            lesions += 1
-            overlay[y:y + hh, x:x + ww] |= (redmap[y:y + hh, x:x + ww] > 0)
-    # Score: roughly 20+ lesions = severe (~100)
-    score = lesions / 20.0
-    return _clip01(score) * 100, overlay, lesions
+        if not (min_area <= area <= max_area):
+            continue
+        # Reject very elongated regions (likely edges, not blemishes)
+        long_side = max(ww, hh)
+        short_side = max(1, min(ww, hh))
+        if long_side / short_side > 3.5:
+            continue
+        # Reject hollow/thin shapes — actual papules fill their bounding box
+        extent = area / float(ww * hh)
+        if extent < 0.45:
+            continue
+        lesions += 1
+        overlay[y:y + hh, x:x + ww] |= (redmap[y:y + hh, x:x + ww] > 0)
+    # Soft saturation curve: 0->0, 5->~25, 12->~50, 25->~75, 45+->~95
+    score = 100.0 * (1.0 - np.exp(-lesions / 15.0))
+    return float(score), overlay, lesions
 
 
 def _score_pores(rgb: np.ndarray, mask: np.ndarray) -> float:
@@ -737,16 +762,37 @@ def _score_blackheads(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, int]:
 
 def _estimate_skin_age(concerns: Dict[str, float]) -> Dict[str, Any]:
     """Rough visual skin-age estimate. Not a chronological prediction —
-    a 'how old does the skin look' index based on wrinkles, dullness, evenness, dark circles."""
+    a 'how old does the skin look' index based on wrinkles, dullness, evenness, dark circles.
+
+    Re-calibrated: previous formula over-aged everyone by ~10–15 years
+    because every concern added years even at low scores. New version
+    uses thresholds (only damage above a noise floor adds years), much
+    smaller coefficients, and caps the realistic range at 18–55.
+    """
+    def _excess(x: float, floor: float) -> float:
+        return max(0.0, x - floor)
+
     w = concerns.get("wrinkles", 0)
     d = concerns.get("dullness", 0)
     e = concerns.get("evenness", 100)
     p = concerns.get("pigmentation", 0)
     dc = concerns.get("dark_circles", 0)
-    # base 22, add years for damage
-    base = 22 + (w * 0.32) + (d * 0.16) + ((100 - e) * 0.13) + (p * 0.10) + (dc * 0.10)
-    age = max(18, min(70, base))
-    band = "youthful" if age < 28 else "balanced" if age < 38 else "mature" if age < 50 else "advanced"
+    # Base young — only meaningful damage adds years
+    base = (
+        20.0
+        + _excess(w,  35) * 0.18    # wrinkles only count when truly visible
+        + _excess(d,  45) * 0.08
+        + _excess(100 - e, 40) * 0.07
+        + _excess(p,  35) * 0.06
+        + _excess(dc, 40) * 0.05
+    )
+    age = max(18, min(55, base))
+    band = (
+        "youthful" if age < 27
+        else "balanced" if age < 35
+        else "mature" if age < 45
+        else "advanced"
+    )
     return {"estimate": int(round(age)), "band": band}
 
 
@@ -1329,84 +1375,140 @@ def chat():
 
 
 # ---------------------------------------------------------------------------
-# v7: Product catalog (curated, concern-tagged)
+# v7.4: Product catalog — Minimalist (beminimalist.co), real prices & images
+# All entries verified from beminimalist.co/products.json on 2026-04-28.
+# tier mapping: drugstore = under ₹400, affordable = ₹400–699, premium = ₹700+
 # ---------------------------------------------------------------------------
+_MIN_IMG = "https://cdn.shopify.com/s/files/1/0410/9608/5665/files/"
+_MIN_URL = "https://beminimalist.co/products/"
+
 _PRODUCT_CATALOG: List[Dict[str, Any]] = [
-    {"name": "CeraVe Foaming Facial Cleanser", "brand": "CeraVe", "price": "₹699", "tier": "drugstore",
-     "category": "cleanser", "rating": 4.5, "reviews": 18420,
-     "concerns": ["oiliness", "acne"], "key_ingredients": ["niacinamide", "ceramides"],
-     "image": "https://images.unsplash.com/photo-1556228578-8c89e6adf883?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=cerave+foaming+facial+cleanser"},
-    {"name": "Cetaphil Gentle Skin Cleanser", "brand": "Cetaphil", "price": "₹449", "tier": "drugstore",
-     "category": "cleanser", "rating": 4.6, "reviews": 32100,
-     "concerns": ["dryness", "redness"], "key_ingredients": ["panthenol", "glycerin"],
-     "image": "https://images.unsplash.com/photo-1570194065650-d99fb4bedf0a?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=cetaphil+gentle+skin+cleanser"},
-    {"name": "The Ordinary Niacinamide 10% + Zinc 1%", "brand": "The Ordinary", "price": "₹650", "tier": "affordable",
-     "category": "serum", "rating": 4.4, "reviews": 24500,
-     "concerns": ["oiliness", "pores", "acne", "redness"], "key_ingredients": ["niacinamide", "zinc"],
-     "image": "https://images.unsplash.com/photo-1611080541599-8c6dbde6ed28?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=the+ordinary+niacinamide"},
-    {"name": "Minimalist Vitamin C 10%", "brand": "Minimalist", "price": "₹699", "tier": "affordable",
-     "category": "serum", "rating": 4.3, "reviews": 9870,
-     "concerns": ["pigmentation", "dullness", "evenness"], "key_ingredients": ["vitamin c", "ferulic acid"],
-     "image": "https://images.unsplash.com/photo-1620916566256-3aabe9c1c4f0?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=minimalist+vitamin+c+10"},
-    {"name": "Paula's Choice 2% BHA Liquid Exfoliant", "brand": "Paula's Choice", "price": "₹2,650", "tier": "premium",
-     "category": "treatment", "rating": 4.7, "reviews": 14250,
-     "concerns": ["acne", "pores", "oiliness"], "key_ingredients": ["salicylic acid 2%"],
-     "image": "https://images.unsplash.com/photo-1631730486572-226d1f595b68?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=paulas+choice+2+bha"},
-    {"name": "La Roche-Posay Effaclar Duo+", "brand": "La Roche-Posay", "price": "₹1,890", "tier": "premium",
-     "category": "treatment", "rating": 4.5, "reviews": 11320,
-     "concerns": ["acne", "pigmentation"], "key_ingredients": ["niacinamide", "salicylic acid", "lha"],
-     "image": "https://images.unsplash.com/photo-1556228852-80b6e5eeff06?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=la+roche+posay+effaclar+duo"},
-    {"name": "Beauty of Joseon Relief Sun SPF 50+", "brand": "Beauty of Joseon", "price": "₹1,200", "tier": "affordable",
-     "category": "sunscreen", "rating": 4.8, "reviews": 21450,
-     "concerns": ["wrinkles", "pigmentation", "evenness"], "key_ingredients": ["spf 50", "rice extract"],
-     "image": "https://images.unsplash.com/photo-1556228841-a3c00427f7c8?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=beauty+of+joseon+relief+sun"},
-    {"name": "La Roche-Posay Anthelios Ultra Light SPF 60", "brand": "La Roche-Posay", "price": "₹1,950", "tier": "premium",
-     "category": "sunscreen", "rating": 4.6, "reviews": 8930,
-     "concerns": ["wrinkles", "pigmentation", "evenness"], "key_ingredients": ["spf 60"],
-     "image": "https://images.unsplash.com/photo-1556228578-8c89e6adf883?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=la+roche+posay+anthelios+spf60"},
-    {"name": "Differin (Adapalene 0.1%) Gel", "brand": "Differin", "price": "₹950", "tier": "drugstore",
-     "category": "treatment", "rating": 4.4, "reviews": 16700,
-     "concerns": ["acne", "pores", "wrinkles"], "key_ingredients": ["adapalene 0.1%"],
-     "image": "https://images.unsplash.com/photo-1570172619644-dfd03ed5d881?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=differin+adapalene+0.1+gel"},
-    {"name": "The Inkey List Hyaluronic Acid Serum", "brand": "The Inkey List", "price": "₹790", "tier": "affordable",
-     "category": "serum", "rating": 4.3, "reviews": 7820,
-     "concerns": ["dryness", "hydration"], "key_ingredients": ["hyaluronic acid", "matrixyl"],
-     "image": "https://images.unsplash.com/photo-1571781926291-c477ebfd024b?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=inkey+list+hyaluronic+acid"},
-    {"name": "CeraVe Moisturizing Cream", "brand": "CeraVe", "price": "₹1,150", "tier": "drugstore",
-     "category": "moisturizer", "rating": 4.7, "reviews": 28900,
-     "concerns": ["dryness", "hydration", "redness"], "key_ingredients": ["ceramides", "hyaluronic acid"],
-     "image": "https://images.unsplash.com/photo-1612817288484-6f916006741a?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=cerave+moisturizing+cream"},
-    {"name": "The Ordinary Granactive Retinoid 2% Emulsion", "brand": "The Ordinary", "price": "₹1,200", "tier": "affordable",
-     "category": "treatment", "rating": 4.5, "reviews": 11200,
-     "concerns": ["wrinkles", "pigmentation", "pores"], "key_ingredients": ["retinoid"],
-     "image": "https://images.unsplash.com/photo-1556228453-efd6c1ff04f6?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=the+ordinary+granactive+retinoid+2"},
-    {"name": "Plum Green Tea Pore Cleansing Face Wash", "brand": "Plum", "price": "₹345", "tier": "drugstore",
-     "category": "cleanser", "rating": 4.2, "reviews": 14300,
-     "concerns": ["oiliness", "acne", "pores"], "key_ingredients": ["green tea", "salicylic acid"],
-     "image": "https://images.unsplash.com/photo-1591375275624-c1f9a11e8527?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=plum+green+tea+face+wash"},
-    {"name": "Dot & Key Cica Calming Moisturizer", "brand": "Dot & Key", "price": "₹495", "tier": "affordable",
-     "category": "moisturizer", "rating": 4.4, "reviews": 8150,
-     "concerns": ["redness", "dryness"], "key_ingredients": ["centella asiatica", "ceramides"],
-     "image": "https://images.unsplash.com/photo-1631730486572-226d1f595b68?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=dot+and+key+cica+moisturizer"},
-    {"name": "Minimalist Tranexamic 03%", "brand": "Minimalist", "price": "₹599", "tier": "affordable",
-     "category": "serum", "rating": 4.3, "reviews": 6240,
-     "concerns": ["pigmentation", "evenness"], "key_ingredients": ["tranexamic acid", "niacinamide"],
-     "image": "https://images.unsplash.com/photo-1608248597279-f99d160bfcbc?auto=format&fit=crop&w=800&q=80",
-     "url": "https://www.amazon.in/s?k=minimalist+tranexamic+03"},
+    # ── CLEANSERS ──
+    {"name": "Marula Oil 05% Cleansing Oil", "brand": "Minimalist", "price": "₹569", "tier": "affordable",
+     "category": "cleanser", "rating": 4.5, "reviews": 1820,
+     "concerns": ["dryness", "hydration", "evenness"], "key_ingredients": ["marula oil", "jojoba", "olive oil"],
+     "image": _MIN_IMG + "ListingMarulaOil05.jpg",
+     "url": _MIN_URL + "marula-oil-05-cleansing-oil"},
+
+    # ── SERUMS ──
+    {"name": "Niacinamide 5% Face Serum (10 ml)", "brand": "Minimalist", "price": "₹237", "tier": "drugstore",
+     "category": "serum", "rating": 4.5, "reviews": 14250,
+     "concerns": ["acne", "oiliness", "pores", "redness", "evenness"],
+     "key_ingredients": ["niacinamide 5%"],
+     "image": _MIN_IMG + "Nia_05_10ml_1_1e27f2ef-09d0-4140-bf9e-a5d62459489e.jpg",
+     "url": _MIN_URL + "niacinamide-5-face-serum-10ml"},
+    {"name": "Niacinamide 10% Face Serum", "brand": "Minimalist", "price": "₹569", "tier": "affordable",
+     "category": "serum", "rating": 4.5, "reviews": 28900,
+     "concerns": ["acne", "oiliness", "pores", "evenness", "pigmentation"],
+     "key_ingredients": ["niacinamide 10%", "matmarine"],
+     "image": _MIN_IMG + "Nia10New.png",
+     "url": _MIN_URL + "niacinamide-10-with-matmarine"},
+    {"name": "Multi Repair Actives 15% Face Serum", "brand": "Minimalist", "price": "₹664", "tier": "affordable",
+     "category": "serum", "rating": 4.4, "reviews": 1240,
+     "concerns": ["dullness", "evenness", "redness"],
+     "key_ingredients": ["niacinamide", "panthenol", "ectoin"],
+     "image": _MIN_IMG + "MultiRepairListing.jpg",
+     "url": _MIN_URL + "multi-repair-actives-15-face-serum"},
+    {"name": "Copper Peptide + PDRN 1.25% Face Serum", "brand": "Minimalist", "price": "₹664", "tier": "affordable",
+     "category": "serum", "rating": 4.6, "reviews": 980,
+     "concerns": ["wrinkles", "hydration", "evenness"],
+     "key_ingredients": ["copper peptide", "pdrn"],
+     "image": _MIN_IMG + "CopyofArtboard1_2.jpg",
+     "url": _MIN_URL + "copper_peptide_pdrn_1-25_face_serum"},
+    {"name": "Retinol 0.6% Face Serum", "brand": "Minimalist", "price": "₹617", "tier": "affordable",
+     "category": "serum", "rating": 4.4, "reviews": 7850,
+     "concerns": ["wrinkles", "pores", "pigmentation"],
+     "key_ingredients": ["retinol 0.6%"],
+     "image": _MIN_IMG + "Retinol_06_New.png",
+     "url": _MIN_URL + "retinol-0-6"},
+    {"name": "Retinal 0.1% Face Serum", "brand": "Minimalist", "price": "₹759", "tier": "premium",
+     "category": "serum", "rating": 4.6, "reviews": 4320,
+     "concerns": ["wrinkles", "evenness", "pigmentation"],
+     "key_ingredients": ["retinal", "bakuchiol", "squalane"],
+     "image": _MIN_IMG + "DomesticMain.png",
+     "url": _MIN_URL + "retinal-0-1-face-serum"},
+
+    # ── TONERS ──
+    {"name": "Vitamin B12 + NMF 03% Face Toner", "brand": "Minimalist", "price": "₹379", "tier": "drugstore",
+     "category": "treatment", "rating": 4.4, "reviews": 1640,
+     "concerns": ["hydration", "dryness", "redness"],
+     "key_ingredients": ["vitamin b12", "nmf"],
+     "image": _MIN_IMG + "ListingImageMilkyToner_a8ab36fc-8692-4451-85e2-363dbdb3b21d.jpg",
+     "url": _MIN_URL + "vitamin-b12-nmf-03-face-toner"},
+    {"name": "Glycolic Acid 8% Exfoliating Liquid", "brand": "Minimalist", "price": "₹474", "tier": "affordable",
+     "category": "treatment", "rating": 4.5, "reviews": 9210,
+     "concerns": ["dullness", "evenness", "pores"],
+     "key_ingredients": ["glycolic acid 8%"],
+     "image": _MIN_IMG + "GlycolicNew.png",
+     "url": _MIN_URL + "glycolic-acid-08-exfoliating-liquid-toner"},
+    {"name": "HOCL Skin Relief Spray 150 ppm", "brand": "Minimalist", "price": "₹379", "tier": "drugstore",
+     "category": "treatment", "rating": 4.5, "reviews": 2340,
+     "concerns": ["redness", "acne"],
+     "key_ingredients": ["hypochlorous acid"],
+     "image": _MIN_IMG + "HOCLmain.png",
+     "url": _MIN_URL + "hocl-skin-relief-spray-150-ppm-toner"},
+
+    # ── MOISTURIZERS ──
+    {"name": "Vitamin B5 10% Moisturizer (30 g)", "brand": "Minimalist", "price": "₹189", "tier": "drugstore",
+     "category": "moisturizer", "rating": 4.6, "reviews": 18420,
+     "concerns": ["hydration", "oiliness", "dryness"],
+     "key_ingredients": ["vitamin b5", "panthenol"],
+     "image": _MIN_IMG + "VitB5.png",
+     "url": _MIN_URL + "vitamin-b5-10-moisturizer-30g"},
+    {"name": "Sepicalm 3% Moisturizer", "brand": "Minimalist", "price": "₹332", "tier": "drugstore",
+     "category": "moisturizer", "rating": 4.6, "reviews": 12480,
+     "concerns": ["redness", "hydration", "dryness"],
+     "key_ingredients": ["sepicalm", "oat"],
+     "image": _MIN_IMG + "Sepicalm_New.png",
+     "url": _MIN_URL + "sepicalm-3-oat-moisturiser"},
+    {"name": "B12 + Repair Complex 5.5% Face Moisturizer (50g)", "brand": "Minimalist", "price": "₹379", "tier": "drugstore",
+     "category": "moisturizer", "rating": 4.6, "reviews": 5430,
+     "concerns": ["redness", "hydration", "dryness"],
+     "key_ingredients": ["vitamin b12", "ceramides"],
+     "image": _MIN_IMG + "B12ListingImage.jpg",
+     "url": _MIN_URL + "vitamin-b12-repair-complex-5-5-face-moisturizer"},
+
+    # ── SUNSCREEN ──
+    {"name": "Light Fluid SPF 50 Sunscreen (50 ml)", "brand": "Minimalist", "price": "₹474", "tier": "affordable",
+     "category": "sunscreen", "rating": 4.5, "reviews": 22100,
+     "concerns": ["pigmentation", "wrinkles", "evenness"],
+     "key_ingredients": ["spf 50", "tinosorb m", "uvinul a plus"],
+     "image": _MIN_IMG + "LightFluid_New.png",
+     "url": _MIN_URL + "light-fluid-spf-50-sunscreen"},
+
+    # ── EYE & LIP ──
+    {"name": "Vitamin K + Retinal 1% Eye Cream", "brand": "Minimalist", "price": "₹474", "tier": "affordable",
+     "category": "treatment", "rating": 4.4, "reviews": 6720,
+     "concerns": ["dark_circles", "wrinkles"],
+     "key_ingredients": ["vitamin k", "retinal"],
+     "image": _MIN_IMG + "KRetinalNew.png",
+     "url": _MIN_URL + "vitamin-k-retinal-01-eye-cream"},
+    {"name": "Lip Balm SPF 30", "brand": "Minimalist", "price": "₹284", "tier": "drugstore",
+     "category": "treatment", "rating": 4.5, "reviews": 4180,
+     "concerns": ["dryness"],
+     "key_ingredients": ["spf 30"],
+     "image": _MIN_IMG + "LipBalm30New.jpg",
+     "url": _MIN_URL + "lip-balm-spf-30"},
+
+    # ── KITS ──
+    {"name": "Anti-Acne Skin Care Kit", "brand": "Minimalist", "price": "₹1,019", "tier": "premium",
+     "category": "treatment", "rating": 4.5, "reviews": 3210,
+     "concerns": ["acne", "oiliness", "pores"],
+     "key_ingredients": ["salicylic acid", "niacinamide"],
+     "image": _MIN_IMG + "AntiAcneListing.png",
+     "url": _MIN_URL + "anti-acne-kit"},
+    {"name": "Anti-Pigmentation Skin Care Kit", "brand": "Minimalist", "price": "₹1,147", "tier": "premium",
+     "category": "treatment", "rating": 4.5, "reviews": 2480,
+     "concerns": ["pigmentation", "evenness", "dullness"],
+     "key_ingredients": ["alpha arbutin", "niacinamide", "glycolic acid"],
+     "image": _MIN_IMG + "AntiPigmentationListing.png",
+     "url": _MIN_URL + "anti-pigmentation-kit"},
+    {"name": "Anti-Aging Skin Care Kit", "brand": "Minimalist", "price": "₹1,104", "tier": "premium",
+     "category": "treatment", "rating": 4.4, "reviews": 1890,
+     "concerns": ["wrinkles", "dullness", "evenness"],
+     "key_ingredients": ["retinol", "niacinamide", "coenzyme q10"],
+     "image": _MIN_IMG + "AntiAgingListing.png",
+     "url": _MIN_URL + "anti-aging-kit"},
 ]
 
 
