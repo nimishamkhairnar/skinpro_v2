@@ -182,34 +182,66 @@ class TFLiteModel:
 # HuggingFace pretrained skin disease model + Grad-CAM
 # ---------------------------------------------------------------------------
 
-# Model fallback chain — first one that loads wins
+# Model fallback chain — first one that loads wins.
+# PRIMARY: Jayanth2002/dinov2-base-finetuned-SkinDisease — DINOv2 fine-tuned
+# on 22 actual skin DISEASE classes (Lupus, Tinea/Ringworm, Eczema, Psoriasis,
+# Acne, Vitiligo, Skin Cancer, etc.). Far more relevant than HAM10000
+# dermatoscopic-only models for general user photos.
 _HF_MODEL_CANDIDATES = [
-    os.environ.get("HF_MODEL_NAME") or "Anwarkh1/Skin_Cancer-Image_Classification",
-    "syaha/skin_cancer_detection_model",
-    "google/vit-base-patch16-224",  # generic ImageNet, used only for Grad-CAM
+    os.environ.get("HF_MODEL_NAME") or "Jayanth2002/dinov2-base-finetuned-SkinDisease",
+    "jhoppanne/SkinDiseaseClassifier-ResNet50-V2",
+    "Anwarkh1/Skin_Cancer-Image_Classification",  # cancer-only fallback
+    "google/vit-base-patch16-224",  # generic, used only for Grad-CAM
 ]
 
-# Map HF model labels -> our user-facing disease categories
-# (different models output different labels; this maps known ones)
+# Map raw model output → user-facing canonical category.
+# We honestly preserve the model's actual class. The frontend has rich info
+# for each. Unknown labels pass through with light normalization.
 _HF_LABEL_TO_DISEASE = {
-    # Skin cancer / common HF labels
-    "benign": "healthy",
-    "malignant": "lupus",  # nearest match in our category set
-    "melanoma": "lupus",
-    "nevus": "healthy",
-    "actinic keratosis": "lupus",
-    "actinic_keratoses": "lupus",
-    "basal cell carcinoma": "lupus",
-    "dermatofibroma": "ringworm",
-    "vascular lesion": "lupus",
-    "squamous cell carcinoma": "lupus",
-    "tinea": "ringworm",
-    "ringworm": "ringworm",
+    # Jayanth2002 / general skin disease classes
+    "acne": "acne",
+    "actinic keratosis": "actinic_keratosis",
+    "atopic dermatitis": "eczema",
+    "benign tumors": "benign_tumor",
+    "bullous": "bullous",
+    "candidiasis": "candidiasis",
+    "drug eruption": "drug_eruption",
+    "eczema": "eczema",
+    "infestations bites": "bites",
+    "lichen": "lichen",
     "lupus": "lupus",
+    "moles": "moles",
+    "psoriasis": "psoriasis",
+    "rosacea": "rosacea",
+    "seborrh keratoses": "seborrheic_keratosis",
+    "seborrheic keratoses": "seborrheic_keratosis",
+    "skin cancer": "skin_cancer",
+    "sun sunlight damage": "sun_damage",
+    "tinea": "ringworm",
+    "tinea ringworm candidiasis and other fungal infections": "ringworm",
+    "vascular tumors": "vascular_tumor",
+    "vasculitis": "vasculitis",
+    "vitiligo": "vitiligo",
+    "warts": "warts",
+    "warts molluscum and other viral infections": "warts",
+    "unknown normal": "healthy",
+    "unknown": "healthy",
+    "normal": "healthy",
+    "healthy": "healthy",
+    # HAM10000 cancer model fallback labels
+    "melanoma": "skin_cancer",
+    "basal cell carcinoma": "skin_cancer",
+    "squamous cell carcinoma": "skin_cancer",
+    "melanocytic nevi": "moles",
+    "melanocytic_nevi": "moles",
+    "benign keratosis": "seborrheic_keratosis",
+    "dermatofibroma": "benign_tumor",
+    "vascular lesion": "vascular_tumor",
+    "benign": "healthy",
+    "malignant": "skin_cancer",
+    "nevus": "moles",
     "scalp": "scalp_infections",
     "fungal": "ringworm",
-    "healthy": "healthy",
-    "normal": "healthy",
 }
 
 
@@ -326,13 +358,21 @@ class HFSkinModel:
 
 
 def _map_hf_label_to_disease(label: str) -> str:
-    """Map raw HF model label to one of our 4 disease categories."""
+    """Map raw HF model label to a canonical disease key.
+
+    Exact match first (avoids 'normal' inside 'abnormal' style false positives),
+    then longest-keyword match. Unknown labels return a normalized slug instead
+    of silently defaulting to 'healthy' so the frontend can show the actual
+    model output rather than hallucinating a wrong category.
+    """
     norm = label.lower().strip().replace("_", " ").replace("-", " ")
-    for keyword, disease in _HF_LABEL_TO_DISEASE.items():
+    norm = " ".join(norm.split())
+    if norm in _HF_LABEL_TO_DISEASE:
+        return _HF_LABEL_TO_DISEASE[norm]
+    for keyword in sorted(_HF_LABEL_TO_DISEASE.keys(), key=len, reverse=True):
         if keyword in norm:
-            return disease
-    # Default for unknown labels
-    return "healthy"
+            return _HF_LABEL_TO_DISEASE[keyword]
+    return norm.replace(" ", "_")
 
 
 # ---------------------------------------------------------------------------

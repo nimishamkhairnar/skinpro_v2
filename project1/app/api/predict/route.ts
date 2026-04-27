@@ -48,21 +48,6 @@ const diseaseDatabase: Record<string, {
     ],
     whenToConsultDoctor: "If you have recurring rashes (especially photosensitive), joint pain, fatigue, mouth ulcers, or any systemic symptoms.",
   },
-  "Scalp Infections": {
-    description: "Signs of a scalp infection were detected. These can be caused by fungi or bacteria and may lead to scaling, itching, or redness.",
-    reassurance: "Many scalp infections are treatable. Consult a dermatologist for the right treatment plan.",
-    dietRecommendations: [
-      "Support immune health with protein and vitamin C-rich foods",
-      "Include probiotic foods if tolerated",
-      "Reduce added sugar",
-    ],
-    lifestyleTips: [
-      "Avoid sharing combs, hats, or towels",
-      "Keep scalp clean and dry; use gentle shampoos",
-      "Seek evaluation if there is hair loss or pain",
-    ],
-    whenToConsultDoctor: "If there's spreading redness, pain, pus, fever, swollen lymph nodes, or patchy hair loss.",
-  },
   "Ringworm": {
     description: "Signs of ringworm were detected. This is a common fungal infection causing a red, circular, itchy rash.",
     reassurance: "Ringworm is very treatable and usually clears within 2-4 weeks with antifungal treatment.",
@@ -80,6 +65,273 @@ const diseaseDatabase: Record<string, {
       "Complete full course of antifungal treatment",
     ],
     whenToConsultDoctor: "If the rash doesn't improve after 2 weeks of treatment, spreads significantly, appears on the scalp, or shows signs of bacterial infection.",
+  },
+  "Acne": {
+    description: "Signs of acne (pimples, blackheads, or whiteheads) were detected. Acne is a very common condition caused by clogged pores, oil, and bacteria.",
+    reassurance: "Acne is treatable. Most cases improve with consistent skincare and, if needed, prescription topical or oral medication.",
+    dietRecommendations: [
+      "Limit high-glycemic foods (sugar, white bread)",
+      "Reduce dairy if you notice flare-ups",
+      "Increase omega-3 (fatty fish, flax, walnuts)",
+      "Stay well hydrated",
+    ],
+    lifestyleTips: [
+      "Wash face twice daily with a gentle cleanser",
+      "Avoid touching/picking the face",
+      "Use non-comedogenic moisturizer and sunscreen",
+      "Consider salicylic acid or benzoyl peroxide products",
+    ],
+    whenToConsultDoctor: "If acne is severe, painful, cystic, leaving scars, or not responding to over-the-counter products after 8-12 weeks.",
+  },
+  "Eczema": {
+    description: "Signs consistent with eczema (atopic dermatitis) were detected — typically itchy, dry, inflamed patches of skin.",
+    reassurance: "Eczema is chronic but very manageable with the right routine and prescription creams when needed.",
+    dietRecommendations: [
+      "Identify and avoid food triggers (common: dairy, eggs, nuts)",
+      "Anti-inflammatory diet with omega-3 fatty acids",
+      "Stay hydrated; consider probiotic foods",
+    ],
+    lifestyleTips: [
+      "Moisturize generously several times a day",
+      "Use lukewarm (not hot) water for bathing",
+      "Wear soft, breathable cotton fabrics",
+      "Identify triggers (stress, allergens, harsh soaps)",
+    ],
+    whenToConsultDoctor: "If patches are weeping, infected, severely itchy, or significantly affecting sleep/quality of life.",
+  },
+  "Psoriasis": {
+    description: "Signs consistent with psoriasis were detected — typically thick, red patches with silvery-white scales.",
+    reassurance: "Psoriasis is an autoimmune condition. Many effective treatments exist, from topicals to biologics.",
+    dietRecommendations: [
+      "Anti-inflammatory diet (Mediterranean-style)",
+      "Limit alcohol and processed foods",
+      "Maintain healthy weight",
+    ],
+    lifestyleTips: [
+      "Moisturize daily with thick creams or ointments",
+      "Manage stress (a known trigger)",
+      "Get controlled sun exposure (only as advised)",
+      "Avoid skin injuries (cuts, scrapes can trigger flares)",
+    ],
+    whenToConsultDoctor: "If plaques are widespread, joints become painful or swollen, or quality of life is affected — a dermatologist or rheumatologist can help.",
+  },
+  "Skin Cancer": {
+    description: "Features suspicious for skin cancer were detected. This requires urgent evaluation by a dermatologist.",
+    reassurance: "When caught early, most skin cancers are highly treatable. Do not panic — but do seek evaluation soon.",
+    dietRecommendations: [
+      "Antioxidant-rich foods (berries, leafy greens)",
+      "Foods high in vitamin D (with doctor guidance)",
+      "Limit alcohol",
+    ],
+    lifestyleTips: [
+      "Avoid further sun exposure on the area",
+      "Use SPF 30+ sunscreen daily",
+      "Examine your skin monthly using the ABCDE rule",
+      "Schedule annual full-body skin checks",
+    ],
+    whenToConsultDoctor: "AS SOON AS POSSIBLE. Any spot that is asymmetric, has irregular borders, multiple colors, is larger than 6mm, or evolving warrants urgent dermatologist evaluation.",
+  },
+  "Moles": {
+    description: "A mole or melanocytic nevus was detected. Most moles are benign and harmless.",
+    reassurance: "The vast majority of moles are normal. Only watch for changes in size, shape, or color.",
+    dietRecommendations: [
+      "Antioxidant-rich diet for general skin health",
+      "Adequate vitamin D",
+    ],
+    lifestyleTips: [
+      "Use sunscreen daily to prevent new moles",
+      "Examine moles monthly using the ABCDE rule",
+      "Photograph moles to track changes over time",
+    ],
+    whenToConsultDoctor: "If a mole becomes Asymmetric, has irregular Borders, has multiple Colors, is larger than 6mm in Diameter, or is Evolving (ABCDE rule).",
+  },
+  "Vitiligo": {
+    description: "Patches of skin depigmentation consistent with vitiligo were detected — caused by the immune system attacking melanocytes.",
+    reassurance: "Vitiligo is not contagious or harmful to physical health. Several treatments can restore pigmentation in many cases.",
+    dietRecommendations: [
+      "Antioxidant-rich foods (berries, leafy greens)",
+      "Foods high in vitamin B12, folate, and copper",
+      "Consider gluten-free trial if autoimmune comorbidities",
+    ],
+    lifestyleTips: [
+      "Always use SPF 50+ sunscreen on affected areas",
+      "Manage stress (can trigger spread)",
+      "Camouflage cosmetics if desired",
+    ],
+    whenToConsultDoctor: "If patches are spreading rapidly, you want treatment options (topical steroids, phototherapy), or for emotional support.",
+  },
+  "Warts": {
+    description: "A wart or other viral skin growth was detected — caused by HPV (human papillomavirus).",
+    reassurance: "Warts are very common and usually harmless. Many resolve on their own; treatments are highly effective.",
+    dietRecommendations: [
+      "Boost immune system with vitamin C and zinc",
+      "Adequate protein and sleep",
+    ],
+    lifestyleTips: [
+      "Don't pick or scratch the wart",
+      "Cover with bandage to prevent spread",
+      "Try OTC salicylic acid treatment for 2-4 weeks",
+      "Don't share razors, towels, or socks",
+    ],
+    whenToConsultDoctor: "If warts are painful, bleeding, on face/genitals, multiplying rapidly, or not responding to OTC treatment.",
+  },
+  "Rosacea": {
+    description: "Signs consistent with rosacea were detected — chronic facial redness and visible blood vessels, sometimes with bumps.",
+    reassurance: "Rosacea is manageable with the right routine and prescription treatments. Triggers vary by person.",
+    dietRecommendations: [
+      "Avoid spicy foods, alcohol, and hot drinks",
+      "Limit caffeine if it triggers flushing",
+      "Anti-inflammatory diet",
+    ],
+    lifestyleTips: [
+      "Use gentle, fragrance-free skincare",
+      "Daily SPF 30+ sunscreen (mineral preferred)",
+      "Identify and avoid your personal triggers",
+      "Cool compresses for flares",
+    ],
+    whenToConsultDoctor: "If redness is persistent, eyes are affected (ocular rosacea), or skin thickens (especially nose).",
+  },
+  "Actinic Keratosis": {
+    description: "Sun-damaged skin patches consistent with actinic keratosis were detected. These are precancerous and can develop into squamous cell carcinoma.",
+    reassurance: "Treatable when caught early. A dermatologist can remove them with cryotherapy, topicals, or other methods.",
+    dietRecommendations: [
+      "Antioxidant-rich diet",
+      "Adequate vitamin D and folate",
+    ],
+    lifestyleTips: [
+      "Strict daily SPF 50+ sunscreen",
+      "Wear wide-brim hats and protective clothing",
+      "Avoid tanning beds",
+      "Annual full-body skin checks",
+    ],
+    whenToConsultDoctor: "Soon. All actinic keratoses should be evaluated by a dermatologist for treatment to prevent progression.",
+  },
+  "Seborrheic Keratosis": {
+    description: "A seborrheic keratosis was detected — a common, benign skin growth, often waxy or 'stuck-on' looking.",
+    reassurance: "These are completely benign and don't turn into cancer. Removal is cosmetic only.",
+    dietRecommendations: ["No specific dietary changes needed"],
+    lifestyleTips: [
+      "Don't pick or scratch them (can cause irritation/infection)",
+      "Cosmetic removal is available if desired",
+    ],
+    whenToConsultDoctor: "If it changes in appearance, becomes painful, bleeds, or you're unsure if it's actually a seborrheic keratosis vs something concerning.",
+  },
+  "Bites": {
+    description: "Insect bites or signs of an infestation (e.g., scabies) were detected.",
+    reassurance: "Most bites resolve on their own. Infestations need medical treatment but are easily curable.",
+    dietRecommendations: ["No specific dietary changes; stay hydrated"],
+    lifestyleTips: [
+      "Don't scratch (risks secondary infection)",
+      "Apply cool compress and OTC anti-itch cream",
+      "If scabies suspected, wash all bedding/clothing in hot water",
+    ],
+    whenToConsultDoctor: "If bites are widespread, intensely itchy at night, look infected (pus, spreading redness), or you have systemic symptoms.",
+  },
+  "Candidiasis": {
+    description: "Signs of a candida (yeast) infection were detected — typically red, moist patches in skin folds.",
+    reassurance: "Very treatable with antifungal creams. Often resolves in 1-2 weeks.",
+    dietRecommendations: [
+      "Reduce sugar and refined carbohydrates",
+      "Probiotic foods (yogurt, kefir, kimchi)",
+    ],
+    lifestyleTips: [
+      "Keep affected area clean and DRY",
+      "Wear breathable cotton clothing",
+      "Apply antifungal cream as directed",
+    ],
+    whenToConsultDoctor: "If recurrent, severe, in a person with diabetes/weakened immunity, or not responding to OTC antifungals.",
+  },
+  "Drug Eruption": {
+    description: "A skin reaction possibly caused by a medication was detected.",
+    reassurance: "Most drug eruptions resolve once the offending medication is stopped. Contact your prescriber.",
+    dietRecommendations: ["Stay hydrated; no specific food restrictions"],
+    lifestyleTips: [
+      "Identify and stop the suspected medication (with doctor's guidance)",
+      "Cool compresses and oral antihistamines may help itching",
+      "Document the reaction (photo) and the drug name",
+    ],
+    whenToConsultDoctor: "URGENTLY if you have fever, mouth/eye involvement, blistering, or skin peeling — these can be severe reactions like SJS/TEN.",
+  },
+  "Lichen": {
+    description: "Signs consistent with lichen planus or related conditions were detected — typically purple, itchy, flat-topped bumps.",
+    reassurance: "Often resolves on its own within 1-2 years. Treatment can speed recovery and relieve symptoms.",
+    dietRecommendations: ["Anti-inflammatory diet"],
+    lifestyleTips: [
+      "Avoid scratching",
+      "Use gentle, fragrance-free skincare",
+      "Topical corticosteroids may be prescribed",
+    ],
+    whenToConsultDoctor: "If widespread, in mouth/genitals, very itchy, or not improving — a dermatologist can confirm and treat.",
+  },
+  "Bullous": {
+    description: "Blistering skin condition detected (e.g., bullous pemphigoid). These are autoimmune conditions causing fluid-filled blisters.",
+    reassurance: "These conditions are serious but treatable with immunosuppressive medications.",
+    dietRecommendations: ["Soft, non-irritating foods if mouth is involved"],
+    lifestyleTips: [
+      "Don't pop blisters",
+      "Keep skin clean to prevent infection",
+      "Gentle wound care",
+    ],
+    whenToConsultDoctor: "URGENTLY. Blistering conditions need prompt dermatologist evaluation and treatment.",
+  },
+  "Vasculitis": {
+    description: "Signs of vasculitis (inflammation of blood vessels causing skin lesions) were detected.",
+    reassurance: "Many forms are treatable. Some are limited to skin while others can affect internal organs — evaluation is important.",
+    dietRecommendations: ["Anti-inflammatory diet"],
+    lifestyleTips: [
+      "Rest and elevate legs if affected",
+      "Avoid trauma to affected areas",
+    ],
+    whenToConsultDoctor: "URGENTLY. Vasculitis needs prompt medical evaluation, especially if you have fever, joint pain, or kidney/lung symptoms.",
+  },
+  "Sun Damage": {
+    description: "Signs of cumulative sun damage were detected — could include solar lentigines, photoaging, or texture changes.",
+    reassurance: "Sun damage is reversible to some degree with proper care and treatments.",
+    dietRecommendations: [
+      "Antioxidant-rich foods",
+      "Foods rich in vitamins C, E, and beta-carotene",
+    ],
+    lifestyleTips: [
+      "Daily SPF 30+ broad-spectrum sunscreen",
+      "Wear hats and UV-protective clothing",
+      "Consider topical retinoids and vitamin C serums",
+    ],
+    whenToConsultDoctor: "For cosmetic treatments (lasers, peels) or if any spots look suspicious for skin cancer.",
+  },
+  "Vascular Tumor": {
+    description: "A vascular skin lesion was detected (e.g., hemangioma, cherry angioma). Most are benign.",
+    reassurance: "These are typically harmless and don't require treatment unless cosmetic concern or symptomatic.",
+    dietRecommendations: ["No specific changes"],
+    lifestyleTips: [
+      "Monitor for changes",
+      "Cosmetic removal available if desired",
+    ],
+    whenToConsultDoctor: "If it bleeds, grows rapidly, ulcerates, or changes color.",
+  },
+  "Benign Tumor": {
+    description: "A benign (non-cancerous) skin growth was detected.",
+    reassurance: "Benign tumors are not dangerous. Removal is optional and usually cosmetic.",
+    dietRecommendations: ["No specific changes"],
+    lifestyleTips: [
+      "Monitor for any changes in size, color, or symptoms",
+      "Cosmetic removal available",
+    ],
+    whenToConsultDoctor: "If it grows, becomes painful, bleeds, or changes appearance significantly.",
+  },
+  "Scalp Infections": {
+    description: "Signs of a scalp infection were detected. These can be caused by fungi or bacteria and may lead to scaling, itching, or redness.",
+    reassurance: "Many scalp infections are treatable. Consult a dermatologist for the right treatment plan.",
+    dietRecommendations: [
+      "Support immune health with protein and vitamin C-rich foods",
+      "Include probiotic foods if tolerated",
+      "Reduce added sugar",
+    ],
+    lifestyleTips: [
+      "Avoid sharing combs, hats, or towels",
+      "Keep scalp clean and dry; use gentle shampoos",
+      "Seek evaluation if there is hair loss or pain",
+    ],
+    whenToConsultDoctor: "If there's spreading redness, pain, pus, fever, swollen lymph nodes, or patchy hair loss.",
   },
 }
 
@@ -169,12 +421,54 @@ const skinTypeDatabase: Record<string, {
 // Label canonicalization
 // ---------------------------------------------------------------------------
 function canonicalizeDisease(label: string): string {
-  const c = label.trim().toLowerCase().replace(/[_\s]+/g, " ")
-  if (c === "healthy") return "Healthy"
-  if (c === "lupus") return "Lupus"
-  if (c === "ringworm") return "Ringworm"
-  if (c.includes("scalp")) return "Scalp Infections"
-  return label.trim()
+  const c = label.trim().toLowerCase().replace(/[_\-\s]+/g, " ")
+  // Map server canonical keys + raw model labels to display names
+  const map: Record<string, string> = {
+    "healthy": "Healthy",
+    "lupus": "Lupus",
+    "ringworm": "Ringworm",
+    "tinea": "Ringworm",
+    "tinea ringworm candidiasis and other fungal infections": "Ringworm",
+    "scalp infections": "Scalp Infections",
+    "acne": "Acne",
+    "eczema": "Eczema",
+    "atopic dermatitis": "Eczema",
+    "psoriasis": "Psoriasis",
+    "skin cancer": "Skin Cancer",
+    "melanoma": "Skin Cancer",
+    "basal cell carcinoma": "Skin Cancer",
+    "squamous cell carcinoma": "Skin Cancer",
+    "moles": "Moles",
+    "melanocytic nevi": "Moles",
+    "nevus": "Moles",
+    "vitiligo": "Vitiligo",
+    "warts": "Warts",
+    "warts molluscum and other viral infections": "Warts",
+    "rosacea": "Rosacea",
+    "actinic keratosis": "Actinic Keratosis",
+    "actinic keratoses": "Actinic Keratosis",
+    "seborrheic keratosis": "Seborrheic Keratosis",
+    "seborrh keratoses": "Seborrheic Keratosis",
+    "benign keratosis": "Seborrheic Keratosis",
+    "bites": "Bites",
+    "infestations bites": "Bites",
+    "candidiasis": "Candidiasis",
+    "drug eruption": "Drug Eruption",
+    "lichen": "Lichen",
+    "bullous": "Bullous",
+    "vasculitis": "Vasculitis",
+    "sun damage": "Sun Damage",
+    "sun sunlight damage": "Sun Damage",
+    "vascular tumor": "Vascular Tumor",
+    "vascular tumors": "Vascular Tumor",
+    "vascular lesion": "Vascular Tumor",
+    "benign tumor": "Benign Tumor",
+    "benign tumors": "Benign Tumor",
+    "dermatofibroma": "Benign Tumor",
+  }
+  if (map[c]) return map[c]
+  // Title-case unknown labels so they at least display nicely
+  return label.trim().split(/[_\s]+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ")
 }
 
 function canonicalizeSkinType(label: string): string {
@@ -392,18 +686,14 @@ export async function POST(request: NextRequest) {
       gemini.disease &&
       gemini.disease_confidence !== undefined
     ) {
-      // Enhanced AI prediction (Groq Vision primary, CV-validated)
+      // Enhanced AI prediction from server (HF model preserved as gemini.disease)
       diseaseLabel = canonicalizeDisease(gemini.disease)
       diseaseConf = Math.round(gemini.disease_confidence * 1000) / 10
-      // Default to Healthy if confidence is too low for a disease diagnosis
-      if (gemini.disease !== "healthy" && gemini.disease_confidence < 0.50) {
-        diseaseLabel = "Healthy"
-        diseaseIsUncertain = true
-      } else {
-        diseaseIsUncertain = gemini.disease_confidence < 0.35
-      }
+      // Mark uncertain at low confidence — but KEEP the real label so the user
+      // sees what the model actually predicted (don't silently rewrite to Healthy)
+      diseaseIsUncertain = gemini.disease_confidence < DISEASE_CONFIDENCE_THRESHOLD
     } else if (mlData.hf) {
-      // Fall back to HuggingFace ViT model
+      // Fall back to raw HuggingFace model output
       const rawDiseaseConf = mlData.hf.confidence
       const diseaseTop = mlData.hf.top || []
       const diseaseMargin =
@@ -413,9 +703,7 @@ export async function POST(request: NextRequest) {
       diseaseIsUncertain =
         rawDiseaseConf < DISEASE_CONFIDENCE_THRESHOLD ||
         diseaseMargin < MIN_MARGIN
-      diseaseLabel = diseaseIsUncertain
-        ? "Healthy"
-        : canonicalizeDisease(mlData.hf.mapped_disease || mlData.hf.label)
+      diseaseLabel = canonicalizeDisease(mlData.hf.mapped_disease || mlData.hf.label)
       diseaseConf = Math.round(rawDiseaseConf * 1000) / 10
     } else {
       // No usable disease info — default to Healthy with low confidence
