@@ -8,7 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import {
   Camera, Upload, CheckCircle2, Loader2, RefreshCw, Sparkles, Activity, Sun, Droplets, Flame, Wind, Eye, Heart, Layers, Zap, ShieldCheck,
   Image as ImageIcon, ScanFace, AlertTriangle, TrendingUp, Pill, MapPin, Share2, Download, Moon, Circle, ArrowLeft, ArrowRight,
-  ChevronRight, Info, Target, Award, Bookmark, Clock, Filter,
+  ChevronRight, Info, Target, Award, Bookmark, Clock, Filter, MessageCircle, ArrowUpRight,
 } from "lucide-react"
 const ANGLES = [
   { id: "front", label: "Front", hint: "Look straight at the camera", emoji: "😊" },
@@ -887,6 +887,8 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
         </CardContent>
       </Card>
 
+      <AskCoachSuggestions result={result} />
+
       {result.severityAlerts && result.severityAlerts.length > 0 && (
         <div className="space-y-2">
           {result.severityAlerts.map((a, i) => (
@@ -1088,6 +1090,94 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
         )}
       </div>
     </div>
+  )
+}
+
+// ─── Ask AI Coach: personalised suggested questions after a scan ───
+function AskCoachSuggestions({ result }: { result: AnalysisResult }) {
+  const PRETTY: Record<string, string> = {
+    dark_circles: "dark circles", fine_lines: "fine lines", uneven_tone: "uneven tone",
+    enlarged_pores: "enlarged pores", blackheads: "blackheads",
+  }
+  const pretty = (c: string) => PRETTY[c] || c.replace(/_/g, " ")
+
+  const concernEntries = Object.entries(result.concerns)
+  const top = concernEntries.filter(([k]) => k !== "hydration" && k !== "evenness")
+    .sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k)
+  const hydration = (result.concerns as any).hydration
+  const skinAge = result.skinAge?.estimate
+  const skinType = result.skinType?.label || "your"
+
+  const questions: { icon: string; q: string }[] = []
+  if (top[0]) questions.push({ icon: "🎯", q: `What's causing my ${pretty(top[0])} and how do I fix it?` })
+  questions.push({ icon: "✨", q: `Build me a complete morning + night routine for ${skinType.toLowerCase()} skin` })
+  if (top[1]) questions.push({ icon: "🧪", q: `Best ingredients to treat ${pretty(top[1])}?` })
+  questions.push({ icon: "🛍️", q: `Recommend affordable products for my top concerns` })
+  if (typeof hydration === "number" && hydration < 60) {
+    questions.push({ icon: "💧", q: `My hydration is ${Math.round(hydration)}/100 — how do I boost it?` })
+  }
+  if (skinAge && skinAge > 28) {
+    questions.push({ icon: "⏳", q: `Tips to look younger than my skin age of ${skinAge}?` })
+  }
+  if (top[2]) questions.push({ icon: "💡", q: `Quick daily tips for ${pretty(top[2])}` })
+  questions.push({ icon: "❓", q: `What lifestyle changes will improve my skin score?` })
+
+  const ask = (q: string) => {
+    window.dispatchEvent(new CustomEvent("skinpro:askCoach", { detail: { question: q } }))
+  }
+
+  return (
+    <Card className="overflow-hidden border-white/10 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-slate-100 shadow-xl relative">
+      {/* sheen */}
+      <div className="absolute inset-0 pointer-events-none opacity-50"
+        style={{ background: "radial-gradient(80% 60% at 100% 0%, rgba(99,102,241,0.25) 0%, transparent 60%), radial-gradient(70% 50% at 0% 100%, rgba(236,72,153,0.18) 0%, transparent 60%)" }} />
+      <CardContent className="relative p-5 md:p-6">
+        <div className="flex items-start justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative w-11 h-11 shrink-0">
+              <div className="absolute inset-0 rounded-xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center"
+                style={{ boxShadow: "0 6px 18px -4px rgba(99,102,241,0.55), inset 0 1px 0 rgba(255,255,255,0.35)" }}>
+                <span aria-hidden className="absolute inset-x-1.5 top-1 h-1/2 rounded-xl opacity-50"
+                  style={{ background: "linear-gradient(to bottom, rgba(255,255,255,0.6), transparent)" }} />
+                <Sparkles className="relative w-5 h-5 text-white" strokeWidth={2.4} />
+              </div>
+              <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-slate-900">
+                <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-70" />
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs uppercase tracking-[0.18em] text-indigo-300 font-bold flex items-center gap-1.5">
+                <MessageCircle className="w-3 h-3" /> Ask your AI coach
+              </div>
+              <div className="font-extrabold text-lg leading-tight mt-0.5">Pick a question — get a personalised answer</div>
+              <div className="text-xs text-slate-400 mt-0.5">Answers are tailored to this scan</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {questions.map((it) => (
+            <button
+              key={it.q}
+              onClick={() => ask(it.q)}
+              className="group inline-flex items-center gap-2 max-w-full text-left px-3.5 py-2.5 rounded-2xl bg-white/[0.05] border border-white/10 hover:border-indigo-400/50 hover:bg-white/[0.08] active:scale-[0.98] transition text-[13px] font-medium text-slate-100"
+            >
+              <span className="text-base leading-none shrink-0">{it.icon}</span>
+              <span className="truncate sm:whitespace-normal sm:line-clamp-2">{it.q}</span>
+              <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform shrink-0" />
+            </button>
+          ))}
+        </div>
+
+        <button
+          onClick={() => window.dispatchEvent(new CustomEvent("skinpro:openCoach"))}
+          className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-indigo-300 hover:text-indigo-200 transition"
+        >
+          Open chat & ask my own question
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+      </CardContent>
+    </Card>
   )
 }
 

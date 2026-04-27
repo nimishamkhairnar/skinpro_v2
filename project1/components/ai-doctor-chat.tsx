@@ -80,6 +80,7 @@ export function AiDoctorChat() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null)
 
   // Hydrate persisted state
   useEffect(() => {
@@ -98,6 +99,24 @@ export function AiDoctorChat() {
     }
     window.addEventListener("skinpro:analysis", handler as any)
     return () => window.removeEventListener("skinpro:analysis", handler as any)
+  }, [])
+
+  // Listen for "Ask AI Coach" suggestions from the scan results card
+  useEffect(() => {
+    const ask = (e: any) => {
+      const q = e?.detail?.question
+      if (typeof q === "string" && q.trim()) {
+        setPendingQuestion(q.trim())
+        setOpen(true)
+      }
+    }
+    const justOpen = () => setOpen(true)
+    window.addEventListener("skinpro:askCoach", ask as any)
+    window.addEventListener("skinpro:openCoach", justOpen as any)
+    return () => {
+      window.removeEventListener("skinpro:askCoach", ask as any)
+      window.removeEventListener("skinpro:openCoach", justOpen as any)
+    }
   }, [])
 
   // Persist and auto-scroll
@@ -235,6 +254,17 @@ export function AiDoctorChat() {
       setStreaming(false)
     }
   }
+
+  // Fire any pending suggested question once the chat is open
+  useEffect(() => {
+    if (open && pendingQuestion && !streaming) {
+      const q = pendingQuestion
+      setPendingQuestion(null)
+      // small delay so the panel finishes mounting before the request
+      const t = setTimeout(() => { send(q) }, 120)
+      return () => clearTimeout(t)
+    }
+  }, [open, pendingQuestion, streaming])
 
   const clearChat = () => {
     if (!confirm("Start a new conversation?")) return
