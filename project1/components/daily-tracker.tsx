@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -19,6 +19,13 @@ import {
   Lock,
   CheckCircle2,
   RefreshCw,
+  GlassWater,
+  Coffee,
+  Smartphone,
+  Waves,
+  PartyPopper,
+  Clock,
+  Timer,
 } from "lucide-react"
 
 const DAILY_GOAL_ML = 2500
@@ -216,6 +223,619 @@ function Mascot({
   )
 }
 
+/* ─────────────  Hydration card (gyroscope-driven water)  ───────────── */
+function HydrationCard({
+  water,
+  mounted,
+  onAdd,
+  lastSipAt,
+}: {
+  water: number
+  mounted: boolean
+  onAdd: (delta: number) => void
+  lastSipAt: number | null
+}) {
+  const pct = Math.min(100, (water / DAILY_GOAL_ML) * 100)
+  const remainingMl = Math.max(0, DAILY_GOAL_ML - water)
+  const goalReached = water >= DAILY_GOAL_ML
+
+  // Tilt of liquid surface in degrees (from gamma) and shake amplitude
+  const [tilt, setTilt] = useState(0)
+  const [slosh, setSlosh] = useState(0) // px offset for shake
+  const [motionState, setMotionState] = useState<"unknown" | "needs-permission" | "active" | "denied">("unknown")
+  const [now, setNow] = useState<number | null>(null)
+  const lastShakeRef = useRef(0)
+  const lastAccRef = useRef<{ x: number; y: number; z: number } | null>(null)
+
+  // Set up listeners (auto on Android, requires user gesture on iOS 13+)
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    setNow(Date.now())
+    const tickClock = setInterval(() => setNow(Date.now()), 30_000)
+
+    const needsPerm =
+      typeof (DeviceOrientationEvent as any)?.requestPermission === "function" ||
+      typeof (DeviceMotionEvent as any)?.requestPermission === "function"
+
+    if (needsPerm) {
+      setMotionState("needs-permission")
+    } else if ("DeviceOrientationEvent" in window) {
+      attachListeners()
+    }
+
+    function attachListeners() {
+      const onOrient = (e: DeviceOrientationEvent) => {
+        if (e.gamma == null) return
+        // gamma: -90..90 (left/right tilt). Clamp to -45..45 then map.
+        const g = Math.max(-45, Math.min(45, e.gamma))
+        setTilt(-g * 0.6) // negative so water "stays level"
+      }
+      const onMotion = (e: DeviceMotionEvent) => {
+        const a = e.accelerationIncludingGravity
+        if (!a || a.x == null || a.y == null || a.z == null) return
+        const prev = lastAccRef.current
+        lastAccRef.current = { x: a.x!, y: a.y!, z: a.z! }
+        if (!prev) return
+        const dx = (a.x! - prev.x)
+        const dy = (a.y! - prev.y)
+        const dz = (a.z! - prev.z)
+        const mag = Math.sqrt(dx * dx + dy * dy + dz * dz)
+        if (mag > 12 && Date.now() - lastShakeRef.current > 250) {
+          lastShakeRef.current = Date.now()
+          setSlosh(Math.min(8, mag * 0.4))
+          setTimeout(() => setSlosh(0), 600)
+        }
+      }
+      window.addEventListener("deviceorientation", onOrient)
+      window.addEventListener("devicemotion", onMotion)
+      setMotionState("active")
+      ;(window as any).__hydDetach = () => {
+        window.removeEventListener("deviceorientation", onOrient)
+        window.removeEventListener("devicemotion", onMotion)
+      }
+    }
+
+    return () => {
+      clearInterval(tickClock)
+      try { (window as any).__hydDetach?.() } catch {}
+    }
+  }, [])
+
+  const enableMotion = async () => {
+    try {
+      const reqOri = (DeviceOrientationEvent as any)?.requestPermission
+      const reqMot = (DeviceMotionEvent as any)?.requestPermission
+      const r1 = typeof reqOri === "function" ? await reqOri() : "granted"
+      const r2 = typeof reqMot === "function" ? await reqMot() : "granted"
+      if (r1 === "granted" && r2 === "granted") {
+        // re-run effect logic by reloading listeners
+        const onOrient = (e: DeviceOrientationEvent) => {
+          if (e.gamma == null) return
+          const g = Math.max(-45, Math.min(45, e.gamma))
+          setTilt(-g * 0.6)
+        }
+        const onMotion = (e: DeviceMotionEvent) => {
+          const a = e.accelerationIncludingGravity
+          if (!a || a.x == null || a.y == null || a.z == null) return
+          const prev = lastAccRef.current
+          lastAccRef.current = { x: a.x!, y: a.y!, z: a.z! }
+          if (!prev) return
+          const dx = (a.x! - prev.x), dy = (a.y! - prev.y), dz = (a.z! - prev.z)
+          const mag = Math.sqrt(dx * dx + dy * dy + dz * dz)
+          if (mag > 12 && Date.now() - lastShakeRef.current > 250) {
+            lastShakeRef.current = Date.now()
+            setSlosh(Math.min(8, mag * 0.4))
+            setTimeout(() => setSlosh(0), 600)
+          }
+        }
+        window.addEventListener("deviceorientation", onOrient)
+        window.addEventListener("devicemotion", onMotion)
+        setMotionState("active")
+      } else {
+        setMotionState("denied")
+      }
+    } catch {
+      setMotionState("denied")
+    }
+  }
+
+  const sinceSip = mounted && lastSipAt && now ? Math.floor((now - lastSipAt) / 60_000) : null
+  const sipLabel =
+    sinceSip == null ? "Tap a cup to log a sip" :
+    sinceSip < 1 ? "Just sipped — nice!" :
+    sinceSip < 60 ? `Last sip ${sinceSip}m ago` :
+    `Last sip ${Math.floor(sinceSip / 60)}h ago`
+
+  // Status pill
+  const status = !mounted ? "" :
+    goalReached ? "Hydrated! 💧" :
+    pct >= 75 ? "Almost there" :
+    pct >= 50 ? "Halfway!" :
+    pct >= 25 ? "Keep sipping" :
+    "Time to drink"
+
+  // Compute wave top Y (in 0..100 viewBox space) — water fills from bottom
+  const waveY = 100 - pct
+
+  return (
+    <Card className="md:col-span-1 overflow-hidden border-2 border-blue-300/40 dark:border-blue-700/40 bg-gradient-to-br from-blue-500/5 via-cyan-500/5 to-sky-500/5 relative">
+      <CardContent className="p-5 sm:p-6 relative">
+        {/* header */}
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2 font-bold">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-md shadow-cyan-500/30">
+              <Droplet className="w-4 h-4 text-white" fill="currentColor" />
+            </div>
+            <div className="leading-tight">
+              <div>Hydration</div>
+              <div className="text-[10px] font-medium text-muted-foreground" suppressHydrationWarning>
+                {mounted ? sipLabel : ""}
+              </div>
+            </div>
+          </div>
+          <Badge variant="outline" className="font-mono text-[11px]" suppressHydrationWarning>
+            {mounted ? `${water}/${DAILY_GOAL_ML}ml` : `0/${DAILY_GOAL_ML}ml`}
+          </Badge>
+        </div>
+
+        {/* Bottle */}
+        <div className="relative mx-auto" style={{ width: 132, height: 200 }}>
+          {/* glow behind */}
+          <div className="absolute inset-0 rounded-[36px] bg-cyan-400/20 blur-2xl pointer-events-none" />
+          {/* bottle cap */}
+          <div className="absolute left-1/2 -translate-x-1/2 -top-1 w-12 h-3 rounded-t-md bg-gradient-to-b from-slate-300 to-slate-400 dark:from-slate-500 dark:to-slate-700 shadow-sm" />
+          <div className="absolute left-1/2 -translate-x-1/2 top-2 w-16 h-2 rounded-full bg-gradient-to-b from-slate-200 to-slate-300 dark:from-slate-600 dark:to-slate-800" />
+
+          <div
+            className="relative w-full h-full rounded-[36px] border-2 border-blue-300/60 dark:border-blue-500/40 overflow-hidden bg-gradient-to-b from-blue-50/60 to-blue-100/40 dark:from-blue-950/40 dark:to-blue-900/20 shadow-inner"
+            style={{ transform: `translateX(${slosh}px)`, transition: slosh ? "none" : "transform 0.4s ease-out" }}
+          >
+            {/* Glass shine */}
+            <div className="absolute top-3 left-3 w-2 h-32 bg-white/40 rounded-full blur-[1px] pointer-events-none" />
+
+            {/* Bubbles */}
+            {mounted && pct > 5 && (
+              <>
+                <span className="dt-bubble" style={{ left: "22%", animationDelay: "0s", bottom: `${Math.min(pct - 4, 80)}%` }} />
+                <span className="dt-bubble dt-bubble-md" style={{ left: "55%", animationDelay: "1.4s", bottom: `${Math.min(pct - 8, 70)}%` }} />
+                <span className="dt-bubble dt-bubble-sm" style={{ left: "72%", animationDelay: "2.6s", bottom: `${Math.min(pct - 6, 75)}%` }} />
+                <span className="dt-bubble dt-bubble-sm" style={{ left: "38%", animationDelay: "3.4s", bottom: `${Math.min(pct - 10, 65)}%` }} />
+              </>
+            )}
+
+            {/* Water (SVG with animated waves) */}
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="absolute inset-0 w-full h-full"
+              style={{ transition: "transform 0.5s ease-out" }}
+            >
+              <defs>
+                <linearGradient id="dt-water" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#67e8f9" />
+                  <stop offset="60%" stopColor="#0ea5e9" />
+                  <stop offset="100%" stopColor="#1d4ed8" />
+                </linearGradient>
+              </defs>
+              <g
+                style={{
+                  transform: `translateY(${waveY}%) rotate(${tilt}deg)`,
+                  transformOrigin: "50% 50%",
+                  transition: "transform 0.45s cubic-bezier(.22,1,.36,1)",
+                }}
+              >
+                {/* back wave */}
+                <path
+                  className="dt-wave-back"
+                  d="M-50 8 Q 0 0 50 8 T 150 8 V 200 H -50 Z"
+                  fill="url(#dt-water)"
+                  opacity="0.55"
+                />
+                {/* front wave */}
+                <path
+                  className="dt-wave-front"
+                  d="M-50 12 Q 0 4 50 12 T 150 12 V 200 H -50 Z"
+                  fill="url(#dt-water)"
+                />
+                {/* surface highlight */}
+                <path
+                  className="dt-wave-front"
+                  d="M-50 11 Q 0 3 50 11 T 150 11"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.55)"
+                  strokeWidth="0.8"
+                />
+              </g>
+            </svg>
+
+            {/* % text */}
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <div className="font-extrabold text-3xl text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]" suppressHydrationWarning>
+                {mounted ? Math.round(pct) : 0}%
+              </div>
+              <div className="text-[10px] font-semibold text-white/90 uppercase tracking-widest drop-shadow">{status || "of goal"}</div>
+              {mounted && !goalReached && (
+                <div className="mt-1 text-[10px] font-mono text-white/85 bg-black/20 backdrop-blur px-2 py-0.5 rounded-full">
+                  {remainingMl}ml left
+                </div>
+              )}
+              {mounted && goalReached && (
+                <div className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-500/90 text-white px-2 py-0.5 rounded-full">
+                  <PartyPopper className="w-3 h-3" /> Goal smashed
+                </div>
+              )}
+            </div>
+
+            {/* measurement ticks */}
+            <div className="absolute right-1.5 top-3 bottom-3 flex flex-col justify-between items-end pointer-events-none">
+              {[100, 75, 50, 25, 0].map((m) => (
+                <div key={m} className="flex items-center gap-1">
+                  <span className="text-[8px] font-mono text-blue-700/60 dark:text-cyan-200/50">{m}</span>
+                  <span className="block w-2 h-px bg-blue-700/40 dark:bg-cyan-200/40" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Quick add cup row */}
+        <div className="grid grid-cols-4 gap-1.5 mt-5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onAdd(-250)}
+            className="rounded-xl h-10"
+            title="Undo last cup"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </Button>
+          <button
+            onClick={() => onAdd(150)}
+            className="group rounded-xl h-10 px-2 flex items-center justify-center gap-1 bg-gradient-to-br from-sky-100 to-cyan-100 dark:from-sky-900/40 dark:to-cyan-900/40 border-2 border-sky-300/60 dark:border-cyan-700/40 hover:scale-[1.03] active:scale-95 transition shadow-sm"
+            title="Sip — 150ml"
+          >
+            <Coffee className="w-3.5 h-3.5 text-sky-700 dark:text-cyan-300" />
+            <span className="text-[11px] font-bold text-sky-800 dark:text-cyan-200">150</span>
+          </button>
+          <button
+            onClick={() => onAdd(250)}
+            className="group rounded-xl h-10 px-2 flex items-center justify-center gap-1 bg-gradient-to-br from-blue-500 to-cyan-500 text-white hover:scale-[1.03] active:scale-95 transition shadow-md shadow-cyan-500/25"
+            title="Glass — 250ml"
+          >
+            <GlassWater className="w-3.5 h-3.5" />
+            <span className="text-[11px] font-bold">250</span>
+          </button>
+          <button
+            onClick={() => onAdd(500)}
+            className="group rounded-xl h-10 px-2 flex items-center justify-center gap-1 bg-gradient-to-br from-blue-700 to-indigo-600 text-white hover:scale-[1.03] active:scale-95 transition shadow-md shadow-blue-700/25"
+            title="Bottle — 500ml"
+          >
+            <Droplet className="w-3.5 h-3.5" fill="currentColor" />
+            <span className="text-[11px] font-bold">500</span>
+          </button>
+        </div>
+
+        {/* Motion permission / hint */}
+        {mounted && (
+          <div className="mt-3 flex items-center justify-between text-[10px]">
+            {motionState === "needs-permission" && (
+              <button
+                onClick={enableMotion}
+                className="inline-flex items-center gap-1 font-bold text-cyan-700 dark:text-cyan-300 hover:underline"
+              >
+                <Smartphone className="w-3 h-3" /> Tilt &amp; shake to play
+              </button>
+            )}
+            {motionState === "active" && (
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <Waves className="w-3 h-3 text-cyan-500" /> Tilt your phone — water follows
+              </span>
+            )}
+            {motionState === "denied" && (
+              <span className="text-muted-foreground">Motion access denied</span>
+            )}
+            {motionState === "unknown" && (
+              <span className="text-muted-foreground inline-flex items-center gap-1">
+                <Waves className="w-3 h-3" /> Open on phone for tilt fun
+              </span>
+            )}
+            <span className="font-mono text-muted-foreground">
+              +{XP_HYDRATION_GOAL} XP @ goal
+            </span>
+          </div>
+        )}
+
+        {/* Local CSS for waves & bubbles */}
+        <style jsx global>{`
+          @keyframes dt-wave-back-anim {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-100%); }
+          }
+          @keyframes dt-wave-front-anim {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(100%); }
+          }
+          .dt-wave-back {
+            animation: dt-wave-back-anim 7s linear infinite;
+          }
+          .dt-wave-front {
+            animation: dt-wave-front-anim 4.5s linear infinite;
+          }
+          @keyframes dt-bubble-rise {
+            0%   { transform: translateY(0) scale(0.6); opacity: 0; }
+            15%  { opacity: 0.9; }
+            100% { transform: translateY(-110px) scale(1.1); opacity: 0; }
+          }
+          .dt-bubble {
+            position: absolute;
+            width: 8px; height: 8px;
+            border-radius: 9999px;
+            background: rgba(255,255,255,0.85);
+            box-shadow: inset -1px -1px 2px rgba(0,0,0,0.1);
+            animation: dt-bubble-rise 4s ease-in infinite;
+            pointer-events: none;
+          }
+          .dt-bubble-md { width: 6px; height: 6px; animation-duration: 5s; }
+          .dt-bubble-sm { width: 4px; height: 4px; animation-duration: 6s; }
+        `}</style>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ─────────────  Routine card (morning / evening)  ───────────── */
+function RoutineCard({
+  phase,
+  steps,
+  done,
+  mounted,
+  onToggle,
+}: {
+  phase: "morning" | "evening"
+  steps: string[]
+  done: boolean[]
+  mounted: boolean
+  onToggle: (i: number) => void
+}) {
+  const completed = done.filter(Boolean).length
+  const total = steps.length
+  const pct = total === 0 ? 0 : (completed / total) * 100
+  const allDone = completed === total
+
+  // Sun/moon arc geometry — semicircle 0° (left) → 180° (right)
+  // We position the orb along the arc based on progress.
+  const arcR = 70
+  const cx = 90
+  const cy = 84
+  const ang = Math.PI - (pct / 100) * Math.PI // 180°→0° in radians, mapped to PI→0
+  const orbX = cx + arcR * Math.cos(ang)
+  const orbY = cy - arcR * Math.sin(ang)
+
+  const isMorning = phase === "morning"
+  const palette = isMorning
+    ? {
+        ring: "from-amber-400 to-orange-500",
+        accentHex: "#f59e0b",
+        cardBg: "from-amber-500/5 via-orange-500/5 to-yellow-500/5",
+        border: "border-amber-300/40 dark:border-amber-700/40",
+        chip: "text-amber-600 dark:text-amber-300",
+        sky1: "from-amber-200/40 via-orange-200/20 to-transparent dark:from-amber-700/20 dark:via-orange-800/10",
+        title: "Morning",
+        Icon: Sun,
+        orbGradient: "url(#dt-sun)",
+        hoverBorder: "hover:border-amber-400/60",
+        idleBox: "border-amber-300/60 bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/40 dark:to-transparent",
+        xpIdleBg: "bg-amber-500/10",
+        bannerGrad: "from-emerald-500 via-teal-500 to-orange-500",
+      }
+    : {
+        ring: "from-indigo-500 to-purple-600",
+        accentHex: "#6366f1",
+        cardBg: "from-indigo-500/5 via-purple-500/5 to-violet-500/5",
+        border: "border-indigo-300/40 dark:border-indigo-700/40",
+        chip: "text-indigo-600 dark:text-indigo-300",
+        sky1: "from-indigo-300/30 via-purple-400/20 to-transparent dark:from-indigo-800/30 dark:via-purple-900/20",
+        title: "Evening",
+        Icon: Moon,
+        orbGradient: "url(#dt-moon)",
+        hoverBorder: "hover:border-indigo-400/60",
+        idleBox: "border-indigo-300/60 bg-gradient-to-br from-indigo-50 to-white dark:from-indigo-950/40 dark:to-transparent",
+        xpIdleBg: "bg-indigo-500/10",
+        bannerGrad: "from-emerald-500 via-teal-500 to-purple-500",
+      }
+
+  // Step icon & hint helpers (heuristic by name)
+  const stepMeta = (name: string) => {
+    const n = name.toLowerCase()
+    if (n.includes("cleanser")) return { icon: "💧", hint: "60s gentle massage" }
+    if (n.includes("vitamin c")) return { icon: "🍊", hint: "Brightens & protects" }
+    if (n.includes("retinol") || n.includes("treatment") || n.includes("bha")) return { icon: "🧪", hint: "Pea-sized, avoid eyes" }
+    if (n.includes("moisturizer")) return { icon: "🧴", hint: "Lock in hydration" }
+    if (n.includes("spf") || n.includes("sun")) return { icon: "🌞", hint: "Reapply every 2h" }
+    return { icon: "✨", hint: "Tap when done" }
+  }
+
+  return (
+    <Card className={`overflow-hidden border-2 ${palette.border} bg-gradient-to-br ${palette.cardBg} relative`}>
+      <CardContent className="p-5 sm:p-6 relative">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2 font-bold">
+            <div className={`w-9 h-9 rounded-xl bg-gradient-to-br ${palette.ring} flex items-center justify-center shadow-md`}>
+              <palette.Icon className="w-4 h-4 text-white" fill="currentColor" />
+            </div>
+            <div className="leading-tight">
+              <div>{palette.title}</div>
+              <div className="text-[10px] font-medium text-muted-foreground" suppressHydrationWarning>
+                {mounted ? (allDone ? "Routine complete" : `${total - completed} left`) : ""}
+              </div>
+            </div>
+          </div>
+          <Badge variant="outline" className="font-mono text-[11px]" suppressHydrationWarning>
+            {mounted ? `${completed}/${total}` : `0/${total}`}
+          </Badge>
+        </div>
+
+        {/* Sky arc with sun/moon */}
+        <div className={`relative mx-auto rounded-2xl overflow-hidden bg-gradient-to-b ${palette.sky1} mb-4`} style={{ height: 96, width: "100%" }}>
+          {/* stars (evening) */}
+          {!isMorning && (
+            <>
+              <span className="absolute w-1 h-1 rounded-full bg-white/80 top-3 left-6 dt-twinkle" />
+              <span className="absolute w-1 h-1 rounded-full bg-white/70 top-6 left-24 dt-twinkle" style={{ animationDelay: "1.2s" }} />
+              <span className="absolute w-0.5 h-0.5 rounded-full bg-white/80 top-8 right-12 dt-twinkle" style={{ animationDelay: "0.6s" }} />
+              <span className="absolute w-1 h-1 rounded-full bg-white/60 top-2 right-20 dt-twinkle" style={{ animationDelay: "1.8s" }} />
+              <span className="absolute w-0.5 h-0.5 rounded-full bg-white/70 top-10 left-1/2 dt-twinkle" style={{ animationDelay: "2.4s" }} />
+            </>
+          )}
+          {/* sun rays (morning) */}
+          {isMorning && allDone && (
+            <div className="absolute inset-0 dt-rays pointer-events-none" />
+          )}
+
+          <svg viewBox="0 0 180 100" className="absolute inset-0 w-full h-full">
+            <defs>
+              <linearGradient id="dt-sun" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#fde68a" />
+                <stop offset="70%" stopColor="#f59e0b" />
+                <stop offset="100%" stopColor="#ea580c" />
+              </linearGradient>
+              <linearGradient id="dt-moon" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#e0e7ff" />
+                <stop offset="60%" stopColor="#c7d2fe" />
+                <stop offset="100%" stopColor="#a5b4fc" />
+              </linearGradient>
+              <filter id="dt-glow" x="-50%" y="-50%" width="200%" height="200%">
+                <feGaussianBlur stdDeviation="3" result="b" />
+                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+            </defs>
+            {/* horizon */}
+            <line x1="10" y1="84" x2="170" y2="84" stroke="currentColor" strokeOpacity="0.18" strokeDasharray="3 4" />
+            {/* arc track */}
+            <path
+              d={`M ${cx - arcR} ${cy} A ${arcR} ${arcR} 0 0 1 ${cx + arcR} ${cy}`}
+              fill="none"
+              stroke="currentColor"
+              strokeOpacity="0.18"
+              strokeWidth="1"
+              strokeDasharray="2 3"
+            />
+            {/* progress arc */}
+            <path
+              d={`M ${cx - arcR} ${cy} A ${arcR} ${arcR} 0 0 1 ${orbX} ${orbY}`}
+              fill="none"
+              stroke={palette.accentHex}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              opacity="0.85"
+            />
+            {/* orb */}
+            <g filter="url(#dt-glow)">
+              <circle cx={orbX} cy={orbY} r="14" fill={palette.orbGradient} />
+              {!isMorning && (
+                /* moon crater shadow */
+                <circle cx={orbX + 5} cy={orbY - 2} r="11" fill="rgba(99,102,241,0.55)" />
+              )}
+            </g>
+          </svg>
+
+          {/* progress label */}
+          <div className="absolute bottom-1 left-2 text-[10px] font-mono text-muted-foreground" suppressHydrationWarning>
+            {mounted ? `${Math.round(pct)}% done` : ""}
+          </div>
+          <div className="absolute bottom-1 right-2 text-[10px] font-bold text-muted-foreground inline-flex items-center gap-1">
+            <Zap className={`w-3 h-3 ${palette.chip}`} /> +{total * XP_PER_STEP} XP
+          </div>
+        </div>
+
+        {/* Steps */}
+        <ul className="space-y-2">
+          {steps.map((step, i) => {
+            const isDone = !!done[i]
+            const meta = stepMeta(step)
+            return (
+              <li key={i}>
+                <button
+                  onClick={() => onToggle(i)}
+                  className={`group w-full text-left flex items-center gap-3 p-3 rounded-2xl border-2 transition-all active:scale-[0.98] touch-manipulation relative overflow-hidden ${
+                    isDone
+                      ? "bg-gradient-to-r from-emerald-500/15 via-teal-500/8 to-emerald-500/5 border-emerald-400/60"
+                      : `bg-card border-border/60 ${palette.hoverBorder} hover:-translate-y-[1px] hover:shadow-md`
+                  }`}
+                >
+                  {/* shimmer when complete */}
+                  {isDone && <span className="absolute inset-0 dt-step-shimmer pointer-events-none" />}
+                  {/* checkbox / icon */}
+                  <div className={`relative w-9 h-9 rounded-xl border-2 flex items-center justify-center shrink-0 transition ${
+                    isDone
+                      ? "bg-gradient-to-br from-emerald-500 to-teal-500 border-emerald-500 shadow-md shadow-emerald-500/30"
+                      : palette.idleBox
+                  }`}>
+                    {isDone ? (
+                      <CheckCircle2 className="w-5 h-5 text-white dt-pop" />
+                    ) : (
+                      <span className="text-base leading-none">{meta.icon}</span>
+                    )}
+                  </div>
+                  {/* text */}
+                  <div className="flex-1 min-w-0">
+                    <div className={`text-sm font-semibold ${isDone ? "text-muted-foreground line-through" : "text-foreground"}`}>
+                      {step}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">{meta.hint}</div>
+                  </div>
+                  {/* xp */}
+                  <span className={`text-[10px] font-bold inline-flex items-center gap-0.5 shrink-0 px-2 py-1 rounded-full ${
+                    isDone
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                      : `${palette.xpIdleBg} ${palette.chip}`
+                  }`}>
+                    <Zap className="w-3 h-3" />+{XP_PER_STEP}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+
+        {/* All-done celebration banner */}
+        {mounted && allDone && (
+          <div className={`mt-3 rounded-2xl p-3 bg-gradient-to-r ${palette.bannerGrad} text-white text-xs font-bold flex items-center justify-center gap-2 shadow-md dt-pop`}>
+            <PartyPopper className="w-4 h-4" />
+            {isMorning ? "Glow-up routine complete!" : "Sweet dreams — routine complete!"}
+            <Sparkles className="w-4 h-4" />
+          </div>
+        )}
+
+        <style jsx global>{`
+          @keyframes dt-twinkle {
+            0%, 100% { opacity: 0.3; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.6); }
+          }
+          .dt-twinkle { animation: dt-twinkle 2.4s ease-in-out infinite; }
+          @keyframes dt-pop {
+            0% { transform: scale(0.6); opacity: 0; }
+            60% { transform: scale(1.15); opacity: 1; }
+            100% { transform: scale(1); }
+          }
+          .dt-pop { animation: dt-pop 0.45s cubic-bezier(.22,1,.36,1) both; }
+          @keyframes dt-step-shimmer {
+            0% { background: linear-gradient(120deg, transparent 0%, rgba(255,255,255,0.18) 30%, transparent 60%); transform: translateX(-30%); }
+            100% { background: linear-gradient(120deg, transparent 0%, rgba(255,255,255,0.18) 30%, transparent 60%); transform: translateX(120%); }
+          }
+          .dt-step-shimmer { animation: dt-step-shimmer 2.4s linear infinite; mix-blend-mode: overlay; }
+          @keyframes dt-rays {
+            0% { background: radial-gradient(circle at 50% 90%, rgba(253,224,71,0.45), transparent 60%); }
+            50% { background: radial-gradient(circle at 50% 90%, rgba(253,224,71,0.65), transparent 65%); }
+            100% { background: radial-gradient(circle at 50% 90%, rgba(253,224,71,0.45), transparent 60%); }
+          }
+          .dt-rays { animation: dt-rays 3.2s ease-in-out infinite; }
+        `}</style>
+      </CardContent>
+    </Card>
+  )
+}
+
 /* ─────────────  Component  ───────────── */
 export function DailyTracker() {
   // SSR-safe: start with empty defaults so server & first client render match
@@ -226,6 +846,7 @@ export function DailyTracker() {
   const [mounted, setMounted] = useState(false)
   const [shareToast, setShareToast] = useState("")
   const [unlockToast, setUnlockToast] = useState<string | null>(null)
+  const [lastSipAt, setLastSipAt] = useState<number | null>(null)
 
   // Load everything client-side after mount (avoids hydration mismatch)
   useEffect(() => {
@@ -258,6 +879,12 @@ export function DailyTracker() {
       hist.push(day.water > 0 || day.morning.some(Boolean) || day.evening.some(Boolean))
     }
     setHistory(hist)
+
+    // last sip timestamp (only relevant for today)
+    try {
+      const ls = parseInt(localStorage.getItem("skinpro:lastSip") || "0", 10)
+      if (ls && Date.now() - ls < 24 * 60 * 60 * 1000) setLastSipAt(ls)
+    } catch {}
   }, [])
 
   const persist = (next: DayState) => {
@@ -290,6 +917,11 @@ export function DailyTracker() {
 
   const addWater = (delta: number) => {
     persist({ ...state, water: Math.max(0, Math.min(5000, state.water + delta)) })
+    if (delta > 0) {
+      const now = Date.now()
+      setLastSipAt(now)
+      try { localStorage.setItem("skinpro:lastSip", String(now)) } catch {}
+    }
   }
 
   const toggleStep = (when: "morning" | "evening", idx: number) => {
@@ -639,128 +1271,30 @@ export function DailyTracker() {
         {/* ──────────  Hydration / Morning / Evening  ────────── */}
         <div className="grid md:grid-cols-3 gap-4 sm:gap-5">
           {/* Hydration */}
-          <Card className="md:col-span-1 overflow-hidden border-2 border-border/60 bg-gradient-to-br from-blue-500/5 to-cyan-500/5">
-            <CardContent className="p-5 sm:p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2 font-bold">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center shadow-md">
-                    <Droplet className="w-4 h-4 text-white" fill="currentColor" />
-                  </div>
-                  Hydration
-                </div>
-                <Badge variant="outline" className="font-mono text-[11px]" suppressHydrationWarning>
-                  {mounted ? `${state.water}/${DAILY_GOAL_ML}ml` : `0/${DAILY_GOAL_ML}ml`}
-                </Badge>
-              </div>
-
-              <div className="relative h-44 w-28 mx-auto rounded-3xl border-2 border-blue-300/60 overflow-hidden bg-gradient-to-b from-blue-50 to-blue-100/40 dark:from-blue-950/40 dark:to-blue-900/20 shadow-inner">
-                <div
-                  className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-blue-600 via-blue-500 to-cyan-400 transition-all duration-700 ease-out"
-                  style={{ height: `${waterPct}%` }}
-                >
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-white/30 blur-sm" />
-                </div>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <div className="font-extrabold text-2xl mix-blend-difference text-white" suppressHydrationWarning>
-                    {mounted ? Math.round(waterPct) : 0}%
-                  </div>
-                  <div className="text-[10px] font-semibold mix-blend-difference text-white/90 uppercase tracking-widest">of goal</div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-1.5 mt-5">
-                <Button size="sm" variant="outline" onClick={() => addWater(-250)} className="rounded-xl"><Minus className="w-3.5 h-3.5" /></Button>
-                <Button size="sm" onClick={() => addWater(250)} className="rounded-xl">+250</Button>
-                <Button size="sm" onClick={() => addWater(500)} className="rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500"><Plus className="w-3 h-3 mr-0.5" />500</Button>
-              </div>
-            </CardContent>
-          </Card>
+          <HydrationCard
+            water={state.water}
+            mounted={mounted}
+            onAdd={addWater}
+            lastSipAt={lastSipAt}
+          />
 
           {/* Morning */}
-          <Card className="overflow-hidden border-2 border-border/60 bg-gradient-to-br from-amber-500/5 to-orange-500/5">
-            <CardContent className="p-5 sm:p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2 font-bold">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-md">
-                    <Sun className="w-4 h-4 text-white" fill="currentColor" />
-                  </div>
-                  Morning
-                </div>
-                <Badge variant="outline" className="font-mono text-[11px]" suppressHydrationWarning>
-                  {mounted ? `${morningDone}/${state.morning.length}` : `0/${state.morning.length}`}
-                </Badge>
-              </div>
-              <ul className="space-y-2">
-                {DEFAULT_ROUTINE.morning.map((step, i) => (
-                  <li key={i}>
-                    <button
-                      onClick={() => toggleStep("morning", i)}
-                      className={`w-full text-left flex items-center gap-3 p-3 rounded-2xl border-2 transition-all active:scale-[0.98] touch-manipulation ${
-                        state.morning[i]
-                          ? "bg-gradient-to-r from-emerald-500/10 to-teal-500/5 border-emerald-400/60"
-                          : "bg-card border-border/60 hover:border-amber-400/60"
-                      }`}
-                    >
-                      <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
-                        state.morning[i]
-                          ? "bg-gradient-to-br from-emerald-500 to-teal-500 border-emerald-500 shadow-md"
-                          : "border-muted-foreground/40"
-                      }`}>
-                        {state.morning[i] && <span className="text-white text-xs font-bold">✓</span>}
-                      </div>
-                      <span className={`text-sm font-medium flex-1 ${state.morning[i] ? "text-muted-foreground line-through" : "text-foreground"}`}>{step}</span>
-                      <span className="text-[10px] font-bold text-amber-500 inline-flex items-center gap-0.5 shrink-0">
-                        <Zap className="w-3 h-3" />+{XP_PER_STEP}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
+          <RoutineCard
+            phase="morning"
+            steps={DEFAULT_ROUTINE.morning}
+            done={state.morning}
+            mounted={mounted}
+            onToggle={(i) => toggleStep("morning", i)}
+          />
 
           {/* Evening */}
-          <Card className="overflow-hidden border-2 border-border/60 bg-gradient-to-br from-indigo-500/5 to-purple-500/5">
-            <CardContent className="p-5 sm:p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2 font-bold">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-md">
-                    <Moon className="w-4 h-4 text-white" fill="currentColor" />
-                  </div>
-                  Evening
-                </div>
-                <Badge variant="outline" className="font-mono text-[11px]" suppressHydrationWarning>
-                  {mounted ? `${eveningDone}/${state.evening.length}` : `0/${state.evening.length}`}
-                </Badge>
-              </div>
-              <ul className="space-y-2">
-                {DEFAULT_ROUTINE.evening.map((step, i) => (
-                  <li key={i}>
-                    <button
-                      onClick={() => toggleStep("evening", i)}
-                      className={`w-full text-left flex items-center gap-3 p-3 rounded-2xl border-2 transition-all active:scale-[0.98] touch-manipulation ${
-                        state.evening[i]
-                          ? "bg-gradient-to-r from-emerald-500/10 to-teal-500/5 border-emerald-400/60"
-                          : "bg-card border-border/60 hover:border-indigo-400/60"
-                      }`}
-                    >
-                      <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center shrink-0 transition ${
-                        state.evening[i]
-                          ? "bg-gradient-to-br from-emerald-500 to-teal-500 border-emerald-500 shadow-md"
-                          : "border-muted-foreground/40"
-                      }`}>
-                        {state.evening[i] && <span className="text-white text-xs font-bold">✓</span>}
-                      </div>
-                      <span className={`text-sm font-medium flex-1 ${state.evening[i] ? "text-muted-foreground line-through" : "text-foreground"}`}>{step}</span>
-                      <span className="text-[10px] font-bold text-indigo-500 inline-flex items-center gap-0.5 shrink-0">
-                        <Zap className="w-3 h-3" />+{XP_PER_STEP}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
+          <RoutineCard
+            phase="evening"
+            steps={DEFAULT_ROUTINE.evening}
+            done={state.evening}
+            mounted={mounted}
+            onToggle={(i) => toggleStep("evening", i)}
+          />
         </div>
 
         {/* Bottom row: reset + share toast */}
