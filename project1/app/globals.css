@@ -224,6 +224,15 @@ section[id] {
   scroll-margin-top: 80px;
 }
 
+/* Hide scrollbar (used in horizontal pill rows on mobile) */
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* ── Glass card hover effect ── */
 .glass-card {
   backdrop-filter: blur(12px);

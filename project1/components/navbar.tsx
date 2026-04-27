@@ -8,11 +8,11 @@ import { ThemeToggle } from "@/components/theme-toggle"
 import { useAuth } from "@/components/auth-provider"
 
 const navLinks = [
-  { href: "#home", label: "Home" },
-  { href: "#prediction", label: "Live Scan" },
-  { href: "#tracker", label: "Routine" },
-  { href: "#products", label: "Products" },
-  { href: "#calendar", label: "Progress" },
+  { href: "/", label: "Home" },
+  { href: "/how-it-works", label: "How it works" },
+  { href: "/#prediction", label: "Live Scan" },
+  { href: "/#tracker", label: "Routine" },
+  { href: "/#products", label: "Products" },
   { href: "/pricing", label: "Pricing" },
 ]
 
@@ -102,7 +102,7 @@ export function Navbar() {
               </>
             )}
             <Button asChild size="sm" className="rounded-xl h-9 shadow-md shadow-primary/20 font-semibold animate-pulse-glow">
-              <Link href="#prediction">Start Scan</Link>
+              <Link href="/#prediction">Start Scan</Link>
             </Button>
           </div>
 
@@ -136,7 +136,7 @@ export function Navbar() {
             ))}
             <div className="pt-3 mt-2 border-t border-border/50 space-y-2">
               <Button asChild className="w-full rounded-xl h-11 font-semibold shadow-md shadow-primary/20">
-                <Link href="#prediction" onClick={() => setIsOpen(false)}>Get Started</Link>
+                <Link href="/#prediction" onClick={() => setIsOpen(false)}>Get Started</Link>
               </Button>
               {user ? (
                 <>

@@ -143,7 +143,7 @@ export function AiDoctorChat() {
       {!open && (
         <button
           onClick={() => setOpen(true)}
-          className="fixed bottom-6 right-6 z-50 rounded-full shadow-2xl bg-gradient-to-br from-blue-600 to-emerald-500 text-white px-5 py-3 flex items-center gap-2 hover:scale-105 transition"
+          className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 rounded-full shadow-2xl bg-gradient-to-br from-blue-600 to-emerald-500 text-white px-5 py-3 flex items-center gap-2 hover:scale-105 transition"
         >
           <Stethoscope className="w-5 h-5" />
           <span className="font-semibold">Ask AI Doctor</span>
@@ -153,7 +153,7 @@ export function AiDoctorChat() {
       {open && (
         <Card
           className="fixed z-50 flex flex-col shadow-2xl border-2 overflow-hidden bg-card
-                     inset-x-2 bottom-2 top-2 rounded-2xl
+                     inset-x-2 bottom-20 top-2 rounded-2xl
                      sm:inset-auto sm:bottom-6 sm:right-6 sm:top-auto sm:left-auto
                      sm:w-[380px] sm:h-[600px] sm:max-h-[calc(100vh-3rem)] sm:rounded-xl"
           style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
