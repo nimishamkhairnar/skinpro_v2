@@ -143,61 +143,84 @@ export function AiDoctorChat() {
       {!open && (
         <button
           onClick={() => setOpen(true)}
-          className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 rounded-full shadow-2xl bg-gradient-to-br from-blue-600 to-emerald-500 text-white px-5 py-3 flex items-center gap-2 hover:scale-105 transition"
+          aria-label="Open AI skincare assistant"
+          className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 group active:scale-95 transition-transform"
         >
-          <Stethoscope className="w-5 h-5" />
-          <span className="font-semibold">Ask AI Doctor</span>
+          <span className="absolute inset-0 rounded-full bg-gradient-to-br from-blue-600 to-emerald-500 opacity-60 blur-xl group-hover:opacity-90 transition" />
+          <span className="relative flex items-center gap-2 rounded-full bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-500 text-white pl-3 pr-4 py-2.5 sm:pl-4 sm:pr-5 sm:py-3 shadow-2xl shadow-blue-600/40 ring-2 ring-white/20">
+            <span className="relative flex w-8 h-8 sm:w-9 sm:h-9 items-center justify-center rounded-full bg-white/20 backdrop-blur shrink-0">
+              <Stethoscope className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-blue-600" />
+            </span>
+            <span className="font-bold text-sm sm:text-base hidden sm:inline">Ask AI Doctor</span>
+            <span className="font-bold text-sm sm:hidden">AI</span>
+          </span>
         </button>
       )}
 
       {open && (
         <Card
-          className="fixed z-50 flex flex-col shadow-2xl border-2 overflow-hidden bg-card
-                     inset-x-2 bottom-20 top-2 rounded-2xl
+          className="fixed z-50 flex flex-col shadow-2xl border-0 overflow-hidden bg-card
+                     inset-x-2 bottom-20 top-2 rounded-3xl
                      sm:inset-auto sm:bottom-6 sm:right-6 sm:top-auto sm:left-auto
-                     sm:w-[380px] sm:h-[600px] sm:max-h-[calc(100vh-3rem)] sm:rounded-xl"
+                     sm:w-[400px] sm:h-[640px] sm:max-h-[calc(100vh-3rem)] sm:rounded-3xl
+                     ring-1 ring-border/60"
           style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         >
-          <div className="flex items-center justify-between p-3 sm:p-4 border-b bg-gradient-to-r from-blue-600 to-emerald-500 text-white shrink-0">
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 bg-white/20 rounded-full flex items-center justify-center">
-                <Stethoscope className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="font-semibold text-sm">SkinInsight AI Doctor</div>
-                <div className="text-xs opacity-90 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
-                  {lastAnalysis ? "Reading your scan" : "Online"}
+          {/* Premium gradient header */}
+          <div className="relative p-3.5 sm:p-4 bg-gradient-to-br from-blue-600 via-indigo-600 to-emerald-500 text-white shrink-0 overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-3xl pointer-events-none" />
+            <div className="relative flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="relative w-11 h-11 bg-white/15 backdrop-blur rounded-2xl flex items-center justify-center ring-1 ring-white/20 shrink-0">
+                  <Stethoscope className="w-5 h-5" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-blue-600" />
+                </div>
+                <div>
+                  <div className="font-bold text-[15px] leading-tight">SkinInsight AI</div>
+                  <div className="text-[11px] opacity-90 flex items-center gap-1.5 mt-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                    {lastAnalysis ? "Personalised to your scan" : "Ready to chat"}
+                  </div>
                 </div>
               </div>
+              <button
+                onClick={() => setOpen(false)}
+                aria-label="Close chat"
+                className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <button onClick={() => setOpen(false)} className="p-1 hover:bg-white/20 rounded">
-              <X className="w-5 h-5" />
-            </button>
           </div>
 
-          <ScrollArea className="flex-1 min-h-0 px-3 py-3 sm:p-4">
+          <ScrollArea className="flex-1 min-h-0 px-3 py-3 sm:p-4 bg-gradient-to-b from-background to-muted/20">
             <div ref={scrollRef} className="space-y-3">
               {messages.length === 0 && (
-                <div className="text-center text-sm text-muted-foreground py-6">
-                  <Sparkles className="w-6 h-6 mx-auto mb-2 text-primary" />
-                  <div className="font-medium">Hi! I'm your AI skincare assistant.</div>
+                <div className="text-center py-6">
+                  <div className="relative inline-block mb-4">
+                    <div className="absolute inset-0 bg-gradient-to-br from-primary to-fuchsia-500 blur-2xl opacity-40" />
+                    <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center shadow-xl">
+                      <Sparkles className="w-7 h-7 text-white" />
+                    </div>
+                  </div>
+                  <div className="font-bold text-base text-foreground">Hi, I'm your skin coach</div>
                   {lastAnalysis ? (
                     <>
-                      <div className="text-xs mt-1">
-                        I'm reading your latest scan, so my advice is tailored to your skin.
+                      <div className="text-xs text-muted-foreground mt-1.5 max-w-[260px] mx-auto">
+                        I've read your latest scan — every reply is tailored to your skin.
                       </div>
-                      <div className="mt-3 mx-auto max-w-[260px] rounded-lg border bg-muted/40 p-2.5 text-left">
-                        <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">From your scan</div>
-                        <div className="text-xs text-foreground">
-                          <span className="font-semibold">{lastAnalysis.skinType?.label}</span> skin · overall <span className="font-semibold">{Math.round(lastAnalysis.overallScore)}/100</span>
-                          {lastAnalysis.skinAge ? <> · age ~<span className="font-semibold">{lastAnalysis.skinAge.estimate}</span></> : null}
+                      <div className="mt-4 mx-auto max-w-[280px] rounded-2xl border-2 border-primary/20 bg-gradient-to-br from-primary/5 to-fuchsia-500/5 p-3 text-left shadow-sm">
+                        <div className="text-[10px] uppercase tracking-[0.15em] text-primary font-bold mb-1.5">From your scan</div>
+                        <div className="text-sm text-foreground leading-relaxed">
+                          <span className="font-bold capitalize">{lastAnalysis.skinType?.label}</span> skin · score <span className="font-bold">{Math.round(lastAnalysis.overallScore)}</span>
+                          {lastAnalysis.skinAge ? <> · skin age ~<span className="font-bold">{lastAnalysis.skinAge.estimate}</span></> : null}
                         </div>
                       </div>
                     </>
                   ) : (
-                    <div className="text-xs mt-1">
-                      Run a face scan first and I'll personalize every answer to your skin.
+                    <div className="text-xs text-muted-foreground mt-1.5 max-w-[260px] mx-auto">
+                      Run a face scan first — I'll personalise every answer to your real concerns.
                     </div>
                   )}
                 </div>
@@ -206,10 +229,10 @@ export function AiDoctorChat() {
               {messages.map((m, i) => (
                 <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap break-words overflow-wrap-anywhere ${
+                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap break-words overflow-wrap-anywhere shadow-sm ${
                       m.role === "user"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-foreground"
+                        ? "bg-gradient-to-br from-primary to-fuchsia-600 text-primary-foreground rounded-br-md"
+                        : "bg-card border border-border/60 text-foreground rounded-bl-md"
                     }`}
                     style={{ wordBreak: "break-word", overflowWrap: "anywhere" }}
                   >
@@ -226,7 +249,7 @@ export function AiDoctorChat() {
                 <button
                   key={p}
                   onClick={() => send(p)}
-                  className="text-xs px-2.5 py-1 rounded-full border hover:bg-muted transition"
+                  className="text-xs px-3 py-1.5 rounded-full border-2 border-border bg-card hover:border-primary/40 hover:bg-primary/5 active:scale-95 transition font-medium"
                 >
                   {p}
                 </button>
@@ -234,7 +257,7 @@ export function AiDoctorChat() {
             </div>
           )}
 
-          <div className="p-2.5 sm:p-3 border-t flex gap-2 shrink-0 bg-card">
+          <div className="p-2.5 sm:p-3 border-t border-border/60 flex gap-2 shrink-0 bg-card">
             <Textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -245,15 +268,18 @@ export function AiDoctorChat() {
                 }
               }}
               placeholder="Ask about your skin…"
-              className="min-h-[40px] max-h-[88px] resize-none text-sm"
+              className="min-h-[44px] max-h-[88px] resize-none text-sm rounded-2xl border-2 focus-visible:border-primary/60"
               rows={1}
             />
-            <Button size="icon" onClick={() => send()} disabled={!input.trim() || streaming} className="shrink-0">
+            <Button
+              size="icon-lg"
+              onClick={() => send()}
+              disabled={!input.trim() || streaming}
+              aria-label="Send message"
+              className="shrink-0 bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 hover:opacity-95 shadow-lg shadow-primary/30"
+            >
               {streaming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             </Button>
-          </div>
-          <div className="px-3 pb-2 text-[10px] text-muted-foreground text-center shrink-0">
-            AI assistant · not a substitute for a dermatologist
           </div>
         </Card>
       )}

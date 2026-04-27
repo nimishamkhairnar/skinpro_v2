@@ -56,7 +56,7 @@ export function MobileBottomNav() {
       className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-card/95 backdrop-blur-xl border-t border-border/60 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.4)]"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <div className="grid grid-cols-5 items-end h-16 px-1">
+      <div className="grid grid-cols-5 items-end h-[68px] px-1">
         {TABS.map((t) => {
           const Icon = t.icon
           const isActive = active === t.id
@@ -66,12 +66,17 @@ export function MobileBottomNav() {
                 key={t.id}
                 onClick={() => go(t.target, t.id)}
                 aria-label={t.label}
-                className="flex flex-col items-center justify-end h-full -mt-6 active:scale-95 transition-transform"
+                className="relative flex flex-col items-center justify-end h-full -mt-7 active:scale-90 transition-transform touch-manipulation"
               >
-                <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center shadow-xl shadow-primary/30 ring-4 ring-background transition-all ${isActive ? "scale-105 shadow-primary/50" : ""}`}>
-                  <Icon className="w-6 h-6 text-white drop-shadow" strokeWidth={2.5} />
+                {/* Halo glow under FAB */}
+                <span className="absolute -top-2 left-1/2 -translate-x-1/2 w-16 h-16 rounded-full bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 opacity-40 blur-xl pointer-events-none" />
+                <div className={`relative w-16 h-16 rounded-[22px] bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center shadow-[0_10px_30px_-5px_rgba(168,85,247,0.6)] ring-[5px] ring-background transition-all ${isActive ? "scale-105" : ""}`}>
+                  <Icon className="w-7 h-7 text-white drop-shadow" strokeWidth={2.5} />
+                  {isActive && (
+                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-white shadow" />
+                  )}
                 </div>
-                <span className="text-[10px] font-bold mt-0.5 text-foreground">{t.label}</span>
+                <span className="relative text-[10px] font-extrabold mt-1 text-foreground tracking-wide">{t.label}</span>
               </button>
             )
           }
@@ -81,15 +86,19 @@ export function MobileBottomNav() {
               onClick={() => go(t.target, t.id)}
               aria-label={t.label}
               aria-current={isActive ? "page" : undefined}
-              className={`relative flex flex-col items-center justify-center gap-0.5 h-full transition active:scale-90 ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 h-full transition-all duration-200 active:scale-90 touch-manipulation ${
                 isActive ? "text-primary" : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {isActive && (
-                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-1 rounded-b-full bg-primary" />
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-1 rounded-b-full bg-gradient-to-r from-primary to-fuchsia-500" />
               )}
-              <Icon className={`w-5 h-5 transition-transform ${isActive ? "scale-110" : ""}`} strokeWidth={isActive ? 2.5 : 2} />
-              <span className={`text-[10px] ${isActive ? "font-bold" : "font-semibold"}`}>{t.label}</span>
+              <div className={`flex items-center justify-center w-10 h-10 rounded-2xl transition-all ${
+                isActive ? "bg-primary/10" : ""
+              }`}>
+                <Icon className={`transition-all ${isActive ? "w-[22px] h-[22px] scale-110" : "w-5 h-5"}`} strokeWidth={isActive ? 2.6 : 2} />
+              </div>
+              <span className={`text-[10px] transition-all ${isActive ? "font-extrabold" : "font-semibold"}`}>{t.label}</span>
             </button>
           )
         })}

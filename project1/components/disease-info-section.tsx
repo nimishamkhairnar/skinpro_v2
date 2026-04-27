@@ -142,24 +142,6 @@ export function DiseaseInfoSection() {
             ))}
           </div>
         </div>
-
-        <div className="max-w-3xl mx-auto">
-          <Card className="border-chart-4/30 bg-gradient-to-r from-chart-4/5 to-transparent backdrop-blur-sm">
-            <CardContent className="flex items-start gap-4 py-5 sm:py-6">
-              <div className="w-12 h-12 rounded-2xl bg-chart-4/15 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-6 h-6 text-chart-4" />
-              </div>
-              <div>
-                <h3 className="font-semibold text-foreground mb-1 text-sm sm:text-base">Medical Disclaimer</h3>
-                <p className="text-muted-foreground text-xs sm:text-sm leading-relaxed">
-                  This AI tool is designed for educational and preliminary screening purposes only. 
-                  It is not a substitute for professional medical advice, diagnosis, or treatment. 
-                  Always consult a qualified dermatologist for accurate diagnosis and treatment options.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
       </div>
     </section>
   )

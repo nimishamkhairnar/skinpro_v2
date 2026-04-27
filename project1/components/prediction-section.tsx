@@ -555,8 +555,7 @@ export function PredictionSection() {
             </div>
 
             <p className="text-xs text-center text-muted-foreground">
-              SkinInsight Pro provides skincare insights based on image analysis — not a medical diagnosis.
-              For persistent issues or concerning changes, please consult a board-certified dermatologist.
+              Personalised skincare insights powered by AI · always tailored to your skin.
               {analysis.elapsedMs && <> · Analyzed in {(analysis.elapsedMs/1000).toFixed(1)}s · {analysis.version}</>}
             </p>
           </div>

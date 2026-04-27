@@ -707,21 +707,56 @@ export function FaceScanWizard() {
                   </div>
 
                   {stream && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                      <label className="flex items-center gap-2 text-sm cursor-pointer">
-                        <input type="checkbox" checked={autoCapture} onChange={(e) => setAutoCapture(e.target.checked)} className="w-4 h-4" />
-                        Auto-capture when steady
-                      </label>
-                      <Button onClick={captureCurrent} variant="outline" size="sm">
-                        <Camera className="w-4 h-4 mr-2" /> Capture {ANGLES.find(x => x.id === activeAngle)?.label}
-                      </Button>
+                    <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3">
+                      <button
+                        onClick={() => setAutoCapture(!autoCapture)}
+                        className={`group relative flex items-center gap-2.5 p-3 rounded-2xl border-2 transition-all active:scale-[0.98] touch-manipulation ${
+                          autoCapture
+                            ? "border-primary bg-primary/5 shadow-sm"
+                            : "border-border bg-card hover:border-primary/40"
+                        }`}
+                      >
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
+                          autoCapture ? "bg-gradient-to-br from-primary to-fuchsia-500 text-white shadow-md" : "bg-muted text-muted-foreground"
+                        }`}>
+                          <Zap className="w-4 h-4" fill={autoCapture ? "currentColor" : "none"} />
+                        </div>
+                        <div className="text-left min-w-0 flex-1">
+                          <div className="text-[11px] sm:text-xs font-bold leading-tight">Auto-capture</div>
+                          <div className="text-[10px] text-muted-foreground leading-tight mt-0.5">
+                            {autoCapture ? "On — hold steady" : "Tap to enable"}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={captureCurrent}
+                        className="relative flex items-center gap-2.5 p-3 rounded-2xl border-2 border-border bg-gradient-to-br from-card to-muted/40 hover:border-primary/40 active:scale-[0.98] transition-all touch-manipulation"
+                      >
+                        <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-md">
+                          <Camera className="w-4 h-4" />
+                        </div>
+                        <div className="text-left min-w-0 flex-1">
+                          <div className="text-[11px] sm:text-xs font-bold leading-tight">Snap now</div>
+                          <div className="text-[10px] text-muted-foreground leading-tight mt-0.5 truncate">
+                            {ANGLES.find(x => x.id === activeAngle)?.label} angle
+                          </div>
+                        </div>
+                      </button>
                     </div>
                   )}
 
-                  <div className="flex flex-wrap gap-3 text-xs text-muted-foreground justify-center pt-2">
-                    <span className="flex items-center gap-1"><span className="w-3 h-2 rounded-full border-2 border-indigo-500 border-dashed" /> Dark circles (only when confident)</span>
-                    <span>·</span>
-                    <span>Acne &amp; spots are confirmed in the full report after scan</span>
+                  {/* Premium info pills under controls */}
+                  <div className="mt-4 flex flex-wrap gap-1.5 justify-center">
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+                      <ShieldCheck className="w-3 h-3" /> Private — on-device
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-1 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20">
+                      <Eye className="w-3 h-3" /> Live AI overlay
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                      <Sparkles className="w-3 h-3" /> 12 concerns analysed
+                    </span>
                   </div>
                 </TabsContent>
 
@@ -747,16 +782,41 @@ export function FaceScanWizard() {
                 </TabsContent>
               </Tabs>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3 justify-between">
-                <div className="text-sm text-muted-foreground">
-                  {filledCount}/{requiredCount} {quickMode ? "photo" : "angles"} captured
-                  {!quickMode && filledCount > 0 && " · more = higher confidence"}
+              <div className="mt-6 pt-5 border-t border-border/60 flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between">
+                <div className="flex items-center gap-2 text-sm">
+                  <div className="flex -space-x-1">
+                    {Array.from({ length: requiredCount }).map((_, i) => (
+                      <div
+                        key={i}
+                        className={`w-6 h-6 rounded-full border-2 border-card flex items-center justify-center text-[10px] font-bold ${
+                          i < filledCount
+                            ? "bg-gradient-to-br from-emerald-500 to-teal-500 text-white"
+                            : "bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        {i < filledCount ? "✓" : i + 1}
+                      </div>
+                    ))}
+                  </div>
+                  <span className="font-semibold text-sm">
+                    {filledCount}/{requiredCount} {quickMode ? "captured" : "angles"}
+                  </span>
+                  {!quickMode && filledCount > 0 && (
+                    <span className="hidden sm:inline text-xs text-muted-foreground">· more = higher confidence</span>
+                  )}
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" onClick={reset}><RefreshCw className="w-4 h-4 mr-2" /> Reset</Button>
-                  <Button onClick={analyze} disabled={analyzing || filledCount === 0} size="lg" className="rounded-xl shadow-lg shadow-primary/30">
-                    {analyzing ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Analyzing…</> :
-                      <><Sparkles className="w-4 h-4 mr-2" /> Analyze {filledCount > 1 ? `${filledCount} angles` : "photo"}</>}
+                  <Button variant="outline" onClick={reset} className="flex-1 sm:flex-initial gap-1.5">
+                    <RefreshCw className="w-4 h-4" /> Reset
+                  </Button>
+                  <Button
+                    onClick={analyze}
+                    disabled={analyzing || filledCount === 0}
+                    size="lg"
+                    className="flex-1 sm:flex-initial bg-gradient-to-r from-primary via-fuchsia-500 to-amber-500 hover:opacity-95 text-white font-bold shadow-lg shadow-primary/30 gap-2"
+                  >
+                    {analyzing ? <><Loader2 className="w-4 h-4 animate-spin" /> Analyzing…</> :
+                      <><Sparkles className="w-4 h-4" /> {filledCount > 1 ? `Analyze ${filledCount} angles` : "Analyze my skin"}</>}
                   </Button>
                 </div>
               </div>
@@ -1027,10 +1087,6 @@ function AnalysisDisplay({ result, onReset }: { result: AnalysisResult; onReset:
           </CardContent></Card>
         )}
       </div>
-
-      <p className="text-xs text-center text-muted-foreground italic">
-        SkinInsight Pro is not a medical device and does not diagnose disease. For persistent or severe issues, consult a dermatologist.
-      </p>
     </div>
   )
 }
