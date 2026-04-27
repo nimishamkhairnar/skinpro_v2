@@ -40,8 +40,11 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 sm:h-18">
           <Link href="/" className="flex items-center gap-2.5 group">
-            <span className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
-              SkinInsight <span className="text-primary">AI</span>
+            <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 flex items-center justify-center shadow-glow-primary group-hover:scale-105 transition-transform">
+              <Sparkles className="w-4.5 h-4.5 text-white" />
+            </div>
+            <span className="text-lg sm:text-xl font-extrabold text-foreground tracking-tight">
+              SkinInsight <span className="gradient-text-aurora">AI</span>
             </span>
           </Link>
 
@@ -101,7 +104,7 @@ export function Navbar() {
                 </Button>
               </>
             )}
-            <Button asChild size="sm" className="rounded-xl h-9 shadow-md shadow-primary/20 font-semibold animate-pulse-glow">
+            <Button asChild size="sm" className="rounded-xl h-9 font-bold bg-gradient-to-r from-primary via-fuchsia-500 to-amber-500 text-white shadow-glow-primary hover:opacity-95 shine-sweep border-0">
               <Link href="/#prediction">Start Scan</Link>
             </Button>
           </div>

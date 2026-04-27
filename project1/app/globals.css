@@ -318,3 +318,130 @@ body {
 .gradient-border:hover::before {
   opacity: 1;
 }
+
+/* ── PREMIUM DESIGN SYSTEM ── */
+/* Aurora mesh background */
+.aurora-bg {
+  background-image:
+    radial-gradient(at 20% 20%, color-mix(in oklch, var(--primary) 22%, transparent) 0px, transparent 50%),
+    radial-gradient(at 80% 10%, color-mix(in oklch, #ec4899 18%, transparent) 0px, transparent 50%),
+    radial-gradient(at 70% 80%, color-mix(in oklch, var(--secondary) 18%, transparent) 0px, transparent 50%),
+    radial-gradient(at 10% 70%, color-mix(in oklch, #f59e0b 14%, transparent) 0px, transparent 50%);
+}
+
+/* Mesh dots overlay */
+.mesh-dots {
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in oklch, var(--foreground) 12%, transparent) 1px, transparent 0);
+  background-size: 32px 32px;
+}
+
+/* Soft noise texture for premium feel */
+.noise {
+  position: relative;
+}
+.noise::after {
+  content: "";
+  position: absolute; inset: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.4 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.6;
+  mix-blend-mode: overlay;
+}
+
+/* Premium shadow tokens */
+.shadow-soft { box-shadow: 0 1px 2px rgba(0,0,0,0.04), 0 4px 16px -4px rgba(0,0,0,0.06); }
+.shadow-elevated { box-shadow: 0 2px 4px rgba(0,0,0,0.04), 0 12px 32px -6px rgba(0,0,0,0.10); }
+.shadow-glow-primary { box-shadow: 0 8px 32px -8px color-mix(in oklch, var(--primary) 50%, transparent); }
+.shadow-glow-pink { box-shadow: 0 10px 40px -10px rgba(236, 72, 153, 0.45); }
+
+/* Glass — strong premium variant */
+.glass-strong {
+  background: color-mix(in oklch, var(--card) 70%, transparent);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+/* Shine sweep for premium CTA */
+@keyframes shine {
+  0% { transform: translateX(-100%) skewX(-12deg); }
+  100% { transform: translateX(220%) skewX(-12deg); }
+}
+.shine-sweep { position: relative; overflow: hidden; }
+.shine-sweep::after {
+  content: ""; position: absolute; top: 0; left: 0; bottom: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.35), transparent);
+  animation: shine 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* Marquee for trust strip / testimonials */
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.animate-marquee { animation: marquee 28s linear infinite; }
+.animate-marquee-slow { animation: marquee 50s linear infinite; }
+
+/* Slow drift for orbs */
+@keyframes drift {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(40px, -30px); }
+}
+.animate-drift { animation: drift 14s ease-in-out infinite; }
+
+/* Conic gradient ring */
+.conic-ring {
+  background: conic-gradient(from 0deg, var(--primary), #ec4899, #f59e0b, var(--secondary), var(--primary));
+}
+
+/* Premium gradient text — multicolor */
+.gradient-text-aurora {
+  background: linear-gradient(135deg, var(--primary) 0%, #ec4899 40%, #f59e0b 75%, var(--secondary) 100%);
+  background-size: 200% 200%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: gradient-shift 6s ease infinite;
+}
+@keyframes gradient-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+/* Sparkle */
+@keyframes sparkle {
+  0%, 100% { opacity: 0; transform: scale(0.5) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1) rotate(180deg); }
+}
+.animate-sparkle { animation: sparkle 2.4s ease-in-out infinite; }
+
+/* Card 3D tilt on hover (subtle) */
+.tilt {
+  transform-style: preserve-3d;
+  transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@media (hover: hover) {
+  .tilt:hover { transform: perspective(1000px) rotateX(2deg) rotateY(-2deg) translateY(-4px); }
+}
+
+/* Bento grid base */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1rem;
+}
+@media (max-width: 768px) {
+  .bento-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Scroll-driven reveal for richer feel */
+@keyframes float-up { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.animate-float { animation: float-up 4s ease-in-out infinite; }
+
+/* Premium ring for avatars */
+.avatar-ring {
+  background: linear-gradient(135deg, var(--primary), #ec4899, #f59e0b);
+  padding: 2px;
+  border-radius: 9999px;
+}

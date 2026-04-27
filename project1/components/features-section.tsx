@@ -1,3 +1,5 @@
+"use client"
+
 import {
   ScanFace,
   Layers,
@@ -5,92 +7,196 @@ import {
   Calendar,
   Pill,
   Lock,
+  Sparkles,
+  TrendingUp,
+  Zap,
 } from "lucide-react"
-
-const features = [
-  {
-    icon: ScanFace,
-    title: "Live Multi-angle Scan",
-    description: "Real-time face detection auto-captures front + both sides for a true 3D read of your skin condition.",
-    color: "text-primary",
-    bg: "bg-primary/10",
-    hoverBg: "group-hover:bg-primary",
-  },
-  {
-    icon: Layers,
-    title: "10 Skin Concern Scores",
-    description: "Acne, pigmentation, redness, oiliness, dryness, pores, wrinkles, dullness, hydration, and tone evenness — all measured.",
-    color: "text-secondary",
-    bg: "bg-secondary/10",
-    hoverBg: "group-hover:bg-secondary",
-  },
-  {
-    icon: Pill,
-    title: "Ingredient Priority",
-    description: "Get a ranked list of skincare actives proven to help your specific concerns — niacinamide, retinol, AHAs, SPF.",
-    color: "text-chart-1",
-    bg: "bg-chart-1/10",
-    hoverBg: "group-hover:bg-chart-1",
-  },
-  {
-    icon: MessageCircle,
-    title: "AI Doctor Chat",
-    description: "Real-time streaming conversation with a skincare-savvy assistant. Ask anything about your routine, ingredients, or concerns.",
-    color: "text-chart-4",
-    bg: "bg-chart-4/10",
-    hoverBg: "group-hover:bg-chart-4",
-  },
-  {
-    icon: Calendar,
-    title: "Progress Tracking",
-    description: "Daily routine + water tracker with a streak counter and a calendar of every scan so you can see your skin improve over time.",
-    color: "text-primary",
-    bg: "bg-primary/10",
-    hoverBg: "group-hover:bg-primary",
-  },
-  {
-    icon: Lock,
-    title: "Private by Design",
-    description: "Camera frames are processed locally. No images stored on our servers — your skin data never leaves your control.",
-    color: "text-secondary",
-    bg: "bg-secondary/10",
-    hoverBg: "group-hover:bg-secondary",
-  },
-]
+import Link from "next/link"
+import { Button } from "@/components/ui/button"
 
 export function FeaturesSection() {
   return (
-    <section className="py-16 sm:py-24 bg-background relative overflow-hidden">
-      {/* Background blobs */}
-      <div className="absolute bottom-0 left-0 w-72 h-72 bg-secondary/5 rounded-full blur-3xl translate-y-1/2 -translate-x-1/2" />
-      <div className="absolute top-20 right-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl translate-x-1/3" />
+    <section className="py-16 sm:py-24 relative overflow-hidden">
+      <div className="absolute inset-0 mesh-dots opacity-20" />
+      <div className="absolute top-0 left-0 w-96 h-96 bg-primary/5 rounded-full blur-3xl" />
+      <div className="absolute bottom-0 right-0 w-96 h-96 bg-fuchsia-500/5 rounded-full blur-3xl" />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {/* Section header */}
         <div className="text-center mb-12 sm:mb-16">
-          <p className="text-primary font-semibold mb-2 text-sm uppercase tracking-wider">Features</p>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground mb-4 text-balance">
-            Powerful AI Technology{" "}
-            <span className="gradient-text">for Your Health</span>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-bold uppercase tracking-widest mb-4">
+            <Sparkles className="w-3 h-3" /> Features
+          </div>
+          <h2 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold text-foreground mb-4 tracking-tighter leading-[0.95] text-balance">
+            Everything you need to{" "}
+            <span className="gradient-text-aurora">glow up</span>
           </h2>
           <p className="text-muted-foreground max-w-2xl mx-auto text-pretty text-base sm:text-lg">
-            Experience the future of dermatological care with our cutting-edge features.
+            One scan unlocks a complete skincare workflow — from diagnosis to daily routine to long-term progress.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6 lg:gap-8">
-          {features.map((feature, index) => (
-            <div
-              key={feature.title}
-              className="group glass-card p-5 sm:p-6 rounded-2xl bg-card/80 border border-border/50 hover:border-primary/30 backdrop-blur-sm"
-              style={{ animationDelay: `${index * 100}ms` }}
-            >
-              <div className={`w-14 h-14 rounded-2xl ${feature.bg} ${feature.hoverBg} flex items-center justify-center mb-5 transition-all duration-300`}>
-                <feature.icon className={`w-7 h-7 ${feature.color} group-hover:text-white transition-colors duration-300`} />
+        {/* Bento grid */}
+        <div className="grid grid-cols-6 auto-rows-[minmax(140px,auto)] gap-4 sm:gap-5">
+
+          {/* HERO feature — spans 4 cols × 2 rows on lg */}
+          <div className="col-span-6 lg:col-span-4 lg:row-span-2 relative rounded-3xl overflow-hidden border border-border/60 bg-gradient-to-br from-primary/8 via-fuchsia-500/8 to-amber-500/8 p-6 sm:p-8 lift-on-hover group">
+            <div className="absolute top-0 right-0 w-72 h-72 bg-gradient-to-br from-primary/30 to-fuchsia-500/30 rounded-full blur-3xl group-hover:scale-110 transition-transform duration-700" />
+            <div className="relative">
+              <div className="inline-flex w-14 h-14 rounded-2xl bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 items-center justify-center shadow-glow-primary mb-5">
+                <ScanFace className="w-7 h-7 text-white" />
               </div>
-              <h3 className="text-lg sm:text-xl font-semibold text-foreground mb-3">{feature.title}</h3>
-              <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">{feature.description}</p>
+              <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight mb-3">Live multi-angle face scan</h3>
+              <p className="text-muted-foreground text-sm sm:text-base leading-relaxed mb-5 max-w-md">
+                Real-time face detection auto-captures front + both sides for a true 3D read. Each angle is analysed for 10 concerns and mapped to your face regions — no manual tagging.
+              </p>
+              <div className="flex flex-wrap gap-2 mb-5">
+                {["Auto-capture", "Quality gates", "Region map", "Privacy-first"].map((c) => (
+                  <span key={c} className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-card border border-border/60 text-foreground/80">
+                    {c}
+                  </span>
+                ))}
+              </div>
+              <Link href="/#prediction" className="inline-flex items-center gap-1 text-sm font-bold text-primary hover:gap-2 transition-all">
+                Try it now →
+              </Link>
+
+              {/* Visual mock */}
+              <div className="hidden lg:block absolute right-6 bottom-6 w-44 aspect-[4/5] rounded-2xl overflow-hidden bg-gradient-to-br from-slate-900 to-indigo-950 border border-white/10 shadow-2xl">
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <div className="relative w-[78%] aspect-square">
+                    <div className="absolute inset-0 rounded-full border-2 border-emerald-400/40" />
+                    <div className="absolute inset-0 rounded-full border-2 border-transparent border-t-emerald-400 animate-spin" style={{ animationDuration: "3s" }} />
+                  </div>
+                </div>
+                <div className="absolute top-2 left-2 right-2 flex items-center justify-between">
+                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[8px] font-bold backdrop-blur">● LIVE</span>
+                </div>
+              </div>
             </div>
-          ))}
+          </div>
+
+          {/* 10 concerns */}
+          <div className="col-span-6 sm:col-span-3 lg:col-span-2 rounded-3xl border border-border/60 bg-gradient-to-br from-emerald-500/5 to-teal-500/5 p-6 lift-on-hover group relative overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-40 h-40 bg-emerald-500/15 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-md mb-4">
+                <Layers className="w-6 h-6 text-white" />
+              </div>
+              <h3 className="text-lg font-extrabold mb-2">10 concern scores</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Acne, pigmentation, redness, oiliness, hydration, pores, wrinkles, dullness, tone &amp; texture.
+              </p>
+            </div>
+          </div>
+
+          {/* Ingredients */}
+          <div className="col-span-6 sm:col-span-3 lg:col-span-2 rounded-3xl border border-border/60 bg-gradient-to-br from-amber-500/5 to-orange-500/5 p-6 lift-on-hover group relative overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-40 h-40 bg-amber-500/15 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center shadow-md mb-4">
+                <Pill className="w-6 h-6 text-white" />
+              </div>
+              <h3 className="text-lg font-extrabold mb-2">Ingredient priority</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Niacinamide, retinol, AHAs, SPF — ranked by what your skin actually needs.
+              </p>
+            </div>
+          </div>
+
+          {/* AI doctor chat */}
+          <div className="col-span-6 sm:col-span-3 lg:col-span-3 rounded-3xl border border-border/60 bg-gradient-to-br from-blue-500/5 via-indigo-500/5 to-purple-500/5 p-6 lift-on-hover group relative overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-48 h-48 bg-blue-500/15 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-md">
+                  <MessageCircle className="w-6 h-6 text-white" />
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 border border-emerald-500/30">● ONLINE</span>
+              </div>
+              <h3 className="text-lg font-extrabold mb-2">AI skin coach</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed mb-4">
+                Stream answers about your routine, ingredients, and concerns 24/7 — every reply tailored to your latest scan.
+              </p>
+              <div className="space-y-1.5 max-w-xs">
+                <div className="text-[11px] px-3 py-1.5 rounded-2xl rounded-bl-sm bg-card border border-border/60 inline-block">
+                  What's the best SPF for combo skin?
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Progress */}
+          <div className="col-span-6 sm:col-span-3 lg:col-span-3 rounded-3xl border border-border/60 bg-gradient-to-br from-fuchsia-500/5 via-pink-500/5 to-rose-500/5 p-6 lift-on-hover group relative overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-48 h-48 bg-fuchsia-500/15 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-pink-500 flex items-center justify-center shadow-md">
+                  <TrendingUp className="w-6 h-6 text-white" />
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-500/15 text-fuchsia-600 border border-fuchsia-500/30">+18% AVG</span>
+              </div>
+              <h3 className="text-lg font-extrabold mb-2">Track your glow</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed mb-3">
+                Daily routine, water, streaks, and a calendar of every scan so you can see your skin improve over time.
+              </p>
+              {/* mini progress dots */}
+              <div className="flex gap-1">
+                {[40, 55, 60, 68, 72, 78, 82].map((v, i) => (
+                  <div key={i} className="flex-1 rounded-full bg-gradient-to-t from-fuchsia-400 to-pink-400" style={{ height: `${v / 4}px`, minHeight: 8 }} />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Privacy */}
+          <div className="col-span-6 sm:col-span-3 lg:col-span-2 rounded-3xl border border-border/60 bg-gradient-to-br from-slate-500/5 to-zinc-500/5 p-6 lift-on-hover group relative overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-40 h-40 bg-slate-500/15 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-700 to-zinc-700 flex items-center justify-center shadow-md mb-4">
+                <Lock className="w-6 h-6 text-white" />
+              </div>
+              <h3 className="text-lg font-extrabold mb-2">Private by design</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Frames processed locally. No images stored on our servers — ever.
+              </p>
+            </div>
+          </div>
+
+          {/* Speed */}
+          <div className="col-span-6 sm:col-span-3 lg:col-span-2 rounded-3xl border border-border/60 bg-gradient-to-br from-yellow-500/5 to-amber-500/5 p-6 lift-on-hover group relative overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-40 h-40 bg-yellow-500/15 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-yellow-400 to-amber-500 flex items-center justify-center shadow-md mb-4">
+                <Zap className="w-6 h-6 text-white" fill="currentColor" />
+              </div>
+              <h3 className="text-lg font-extrabold mb-2">Under 30 seconds</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                From open-app to full report — faster than your morning coffee brew.
+              </p>
+            </div>
+          </div>
+
+          {/* Calendar */}
+          <div className="col-span-6 sm:col-span-3 lg:col-span-2 rounded-3xl border border-border/60 bg-gradient-to-br from-cyan-500/5 to-sky-500/5 p-6 lift-on-hover group relative overflow-hidden">
+            <div className="absolute -top-10 -right-10 w-40 h-40 bg-cyan-500/15 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500" />
+            <div className="relative">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-cyan-500 to-sky-500 flex items-center justify-center shadow-md mb-4">
+                <Calendar className="w-6 h-6 text-white" />
+              </div>
+              <h3 className="text-lg font-extrabold mb-2">Glow calendar</h3>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Every scan timestamped on a streak calendar. Look back, see how far you've come.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom CTA */}
+        <div className="mt-12 sm:mt-16 text-center">
+          <Button size="xl" asChild className="bg-gradient-to-r from-primary via-fuchsia-500 to-amber-500 text-white font-bold shadow-glow-primary px-8 shine-sweep">
+            <Link href="/#prediction">Try every feature free →</Link>
+          </Button>
         </div>
       </div>
     </section>
