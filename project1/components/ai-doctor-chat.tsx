@@ -76,8 +76,10 @@ export function AiDoctorChat() {
   const [lastAnalysis, setLastAnalysis] = useState<any>(null)
   const [teaserIdx, setTeaserIdx] = useState(-1) // -1 = hidden
   const [showScrollDown, setShowScrollDown] = useState(false)
+  const [kbInset, setKbInset] = useState(0) // px the visual viewport is shorter than layout viewport (mobile keyboard)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
 
   // Hydrate persisted state
   useEffect(() => {
@@ -114,6 +116,28 @@ export function AiDoctorChat() {
       // focus input on desktop
       if (window.innerWidth >= 640) setTimeout(() => inputRef.current?.focus(), 200)
       return () => { document.body.style.overflow = prev }
+    }
+  }, [open])
+
+  // Visual viewport tracking — keeps the chat above the mobile keyboard
+  useEffect(() => {
+    if (!open) { setKbInset(0); return }
+    const vv = (typeof window !== "undefined" && window.visualViewport) || null
+    if (!vv) return
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop)
+      setKbInset(inset)
+      // keep latest message visible after keyboard opens
+      requestAnimationFrame(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+      })
+    }
+    update()
+    vv.addEventListener("resize", update)
+    vv.addEventListener("scroll", update)
+    return () => {
+      vv.removeEventListener("resize", update)
+      vv.removeEventListener("scroll", update)
     }
   }, [open])
 
@@ -250,34 +274,59 @@ export function AiDoctorChat() {
           <button
             onClick={() => setOpen(true)}
             aria-label="Open AI skincare assistant"
-            className="relative group active:scale-95 transition-transform"
+            className="relative group w-16 h-16 sm:w-[68px] sm:h-[68px] rounded-full active:scale-90 transition-all duration-300"
           >
-            {/* Outer animated halo */}
-            <span className="absolute -inset-2 rounded-full bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 opacity-40 blur-xl group-hover:opacity-70 transition-opacity animate-pulse-glow" />
+            {/* Soft glow shadow on the floor */}
+            <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-12 h-3 bg-black/30 dark:bg-black/60 blur-md rounded-full opacity-60" />
+            {/* Outer aurora halo */}
+            <span className="absolute -inset-3 rounded-full bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 opacity-40 blur-2xl group-hover:opacity-70 transition-opacity duration-500 animate-pulse-glow" />
             {/* Conic ring */}
             <span
-              className="absolute -inset-0.5 rounded-full opacity-90"
+              aria-hidden
+              className="absolute -inset-[3px] rounded-full opacity-80"
               style={{
-                background: "conic-gradient(from 0deg, var(--color-primary), #ec4899, #f59e0b, #10b981, var(--color-primary))",
-                animation: "spin 6s linear infinite",
+                background: "conic-gradient(from 0deg, #6366f1, #ec4899, #f59e0b, #10b981, #6366f1)",
+                animation: "spin 8s linear infinite",
+                WebkitMask: "radial-gradient(circle, transparent 64%, black 65%)",
+                mask: "radial-gradient(circle, transparent 64%, black 65%)",
               }}
             />
-            {/* Main button body */}
-            <span className="relative flex items-center gap-2 rounded-full bg-gradient-to-br from-blue-600 via-indigo-600 to-fuchsia-600 text-white pl-3 pr-4 py-3 sm:pl-4 sm:pr-5 sm:py-3.5 shadow-2xl ring-2 ring-white/30 dark:ring-white/15">
-              <span className="relative flex w-9 h-9 sm:w-10 sm:h-10 items-center justify-center rounded-full bg-white/20 backdrop-blur shrink-0">
-                <Bot className="w-5 h-5 sm:w-5.5 sm:h-5.5" strokeWidth={2.4} />
-                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 ring-2 ring-blue-600">
-                  <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-75" />
+            {/* === 3D Glass Orb === */}
+            <span
+              className="absolute inset-0 rounded-full overflow-hidden"
+              style={{
+                background: "radial-gradient(circle at 30% 25%, rgba(255,255,255,0.95) 0%, rgba(186,130,255,0.85) 22%, rgba(99,102,241,0.95) 55%, rgba(67,56,202,1) 100%)",
+                boxShadow: "inset 0 -6px 14px rgba(0,0,0,0.35), inset 0 6px 12px rgba(255,255,255,0.45), 0 12px 28px rgba(99,102,241,0.55), 0 4px 10px rgba(236,72,153,0.4)",
+              }}
+            >
+              {/* glossy highlight (top) */}
+              <span
+                aria-hidden
+                className="absolute top-1.5 left-1/2 -translate-x-1/2 w-9 h-3.5 rounded-full opacity-80 blur-[1px]"
+                style={{ background: "linear-gradient(to bottom, rgba(255,255,255,0.95), rgba(255,255,255,0))" }}
+              />
+              {/* glossy highlight (bottom rim) */}
+              <span
+                aria-hidden
+                className="absolute bottom-1 left-1/2 -translate-x-1/2 w-10 h-2 rounded-full opacity-30 blur-[1px]"
+                style={{ background: "linear-gradient(to top, rgba(255,255,255,0.7), rgba(255,255,255,0))" }}
+              />
+              {/* center icon */}
+              <span className="absolute inset-0 flex items-center justify-center">
+                <span className="relative flex items-center justify-center w-9 h-9 rounded-full bg-white/15 backdrop-blur-sm" style={{ boxShadow: "inset 0 1px 2px rgba(255,255,255,0.5), inset 0 -1px 2px rgba(0,0,0,0.25)" }}>
+                  <Sparkles className="w-5 h-5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]" strokeWidth={2.4} />
                 </span>
               </span>
-              <span className="font-extrabold text-sm sm:text-base hidden sm:flex items-center gap-1.5">
-                Ask AI <span className="hidden md:inline">Doctor</span>
-              </span>
-              <span className="font-extrabold text-xs sm:hidden tracking-wide">AI</span>
             </span>
-            {/* Unread dot if there are persisted messages */}
+            {/* Online dot */}
+            <span className="absolute bottom-1 right-1 w-3.5 h-3.5 rounded-full bg-emerald-400 ring-2 ring-white shadow-md">
+              <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-70" />
+            </span>
+            {/* Unread dot */}
             {messages.length > 0 && (
-              <span className="absolute top-0 right-0 w-3.5 h-3.5 rounded-full bg-rose-500 ring-2 ring-background shadow-lg" />
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 ring-2 ring-background shadow-lg flex items-center justify-center text-[9px] font-extrabold text-white">
+                {Math.min(messages.filter((m) => m.role === "assistant" && m.text).length, 9)}
+              </span>
             )}
           </button>
         </div>
@@ -295,6 +344,7 @@ export function AiDoctorChat() {
       {/* === Chat panel === */}
       {open && (
         <div
+          ref={panelRef}
           className="fixed z-50 flex flex-col overflow-hidden bg-background
                      inset-x-0 bottom-0 top-0
                      sm:inset-auto sm:bottom-6 sm:right-6 sm:top-auto sm:left-auto
@@ -303,8 +353,12 @@ export function AiDoctorChat() {
                      animate-slide-up-mobile"
           style={{
             animationDuration: "0.32s",
-            paddingBottom: "env(safe-area-inset-bottom, 0px)",
+            // Shrink panel from the bottom when keyboard pushes up the visual viewport (mobile only).
+            // On sm+ we keep our floating size and rely on max-h.
+            bottom: kbInset > 0 ? `${kbInset}px` : 0,
+            paddingBottom: kbInset > 0 ? "0px" : "env(safe-area-inset-bottom, 0px)",
             paddingTop: "env(safe-area-inset-top, 0px)",
+            transition: "bottom 0.18s ease-out",
           }}
         >
           {/* === Premium aurora header === */}

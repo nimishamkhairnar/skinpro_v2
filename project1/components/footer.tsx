@@ -78,7 +78,7 @@ export function Footer() {
                 {[
                   { icon: Instagram, href: "#", label: "Instagram", color: "hover:text-pink-500 hover:bg-pink-500/10 hover:border-pink-500/30" },
                   { icon: Twitter, href: "#", label: "Twitter", color: "hover:text-sky-500 hover:bg-sky-500/10 hover:border-sky-500/30" },
-                  { icon: Github, href: "https://github.com/Harshadakokande", label: "GitHub", color: "hover:text-foreground hover:bg-foreground/10 hover:border-foreground/30" },
+                  { icon: Github, href: "https://github.com/kundu404", label: "GitHub", color: "hover:text-foreground hover:bg-foreground/10 hover:border-foreground/30" },
                   { icon: Mail, href: "mailto:business@regentatlas.in", label: "Email", color: "hover:text-emerald-500 hover:bg-emerald-500/10 hover:border-emerald-500/30" },
                 ].map((s) => (
                   <a
