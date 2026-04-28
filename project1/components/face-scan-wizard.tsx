@@ -124,7 +124,18 @@ export function FaceScanWizard() {
   const analyzerRef = useRef<HTMLCanvasElement>(null)
   const lastStableRef = useRef<number>(0)
   const prevPixelsRef = useRef<Uint8ClampedArray | null>(null)
-  // Best-frame buffer for current angle: keep highest-quality snapshot during the 8s hold window
+  // Smoothed (EMA) metric refs — kill flicker / micro-shakes
+  const smoothMotionRef = useRef<number>(0)
+  const smoothSharpRef = useRef<number>(0)
+  const smoothBrightRef = useRef<number>(0)
+  const smoothCxRef = useRef<number>(0.5)
+  const smoothCyRef = useRef<number>(0.5)
+  const smoothCoverageRef = useRef<number>(0)
+  const smoothFaceBoxRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
+  const smoothSkewRef = useRef<number>(0)
+  // Pose hysteresis: how many consecutive frames in each candidate pose
+  const poseVoteRef = useRef<{ front: number; left: number; right: number; current: LiveMetrics["pose"] }>({ front: 0, left: 0, right: 0, current: "unknown" })
+  // Best-frame buffer for current angle: keep highest-quality snapshot during the hold window
   const bestRef = useRef<{ score: number; dataUrl: string | null }>({ score: 0, dataUrl: null })
   // Persistence buffer for dark-circle confidence (need consistent detection across N frames)
   const darkCircleHistRef = useRef<{ left: number; right: number }>({ left: 0, right: 0 })
@@ -177,6 +188,10 @@ export function FaceScanWizard() {
     }
     prevPixelsRef.current = new Uint8ClampedArray(data)
 
+    // EMA smoothing on motion: brief hand jitters get absorbed instead of resetting the timer
+    smoothMotionRef.current = smoothMotionRef.current * 0.78 + motion * 0.22
+    motion = smoothMotionRef.current
+
     let sharpAcc = 0, sharpN = 0
     for (let y = 4; y < H - 4; y += 3) {
       for (let x = 4; x < W - 4; x += 3) {
@@ -188,7 +203,9 @@ export function FaceScanWizard() {
         sharpN++
       }
     }
-    const sharpness = sharpN > 0 ? Math.min(1, (sharpAcc / sharpN) / 35) : 0
+    const sharpnessRaw = sharpN > 0 ? Math.min(1, (sharpAcc / sharpN) / 35) : 0
+    smoothSharpRef.current = smoothSharpRef.current * 0.7 + sharpnessRaw * 0.3
+    const sharpness = smoothSharpRef.current
 
     let skinPx = 0, totalLum = 0, cxAcc = 0, cyAcc = 0
     let minX = W, maxX = 0, minY = H, maxY = 0
@@ -208,25 +225,45 @@ export function FaceScanWizard() {
       }
     }
     const sampledPx = (W * H) / 4
-    const coverage = skinPx / sampledPx
-    const brightness = totalLum / sampledPx / 255
-    const cx = skinPx > 0 ? cxAcc / skinPx / W : 0.5
-    const cy = skinPx > 0 ? cyAcc / skinPx / H : 0.5
+    const coverageRaw = skinPx / sampledPx
+    const brightnessRaw = totalLum / sampledPx / 255
+    const cxRaw = skinPx > 0 ? cxAcc / skinPx / W : 0.5
+    const cyRaw = skinPx > 0 ? cyAcc / skinPx / H : 0.5
+
+    // Smooth coverage / brightness / centroid (kills jitter on pose & centering)
+    smoothCoverageRef.current = smoothCoverageRef.current * 0.65 + coverageRaw * 0.35
+    smoothBrightRef.current = smoothBrightRef.current * 0.7 + brightnessRaw * 0.3
+    smoothCxRef.current = smoothCxRef.current * 0.6 + cxRaw * 0.4
+    smoothCyRef.current = smoothCyRef.current * 0.6 + cyRaw * 0.4
+    const coverage = smoothCoverageRef.current
+    const brightness = smoothBrightRef.current
+    const cx = smoothCxRef.current
+    const cy = smoothCyRef.current
 
     let faceBox: LiveMetrics["faceBox"] | undefined
     if (skinPx > sampledPx * 0.05 && maxX > minX && maxY > minY) {
-      faceBox = { x: minX / W, y: minY / H, w: (maxX - minX) / W, h: (maxY - minY) / H }
+      const raw = { x: minX / W, y: minY / H, w: (maxX - minX) / W, h: (maxY - minY) / H }
+      const sb = smoothFaceBoxRef.current
+      if (sb) {
+        faceBox = {
+          x: sb.x * 0.7 + raw.x * 0.3,
+          y: sb.y * 0.7 + raw.y * 0.3,
+          w: sb.w * 0.7 + raw.w * 0.3,
+          h: sb.h * 0.7 + raw.h * 0.3,
+        }
+      } else faceBox = raw
+      smoothFaceBoxRef.current = faceBox
     }
 
-    // ---- Pose estimation: skin-density asymmetry inside face box (robust) ----
-    // When user turns head LEFT in real life, more of the right side of their face
-    // becomes visible to the camera, so skin density inside the face box skews
-    // toward the LEFT half (in raw, un-mirrored video pixels).
+    // ---- Pose estimation: combine skin-centroid offset + density skew + aspect ratio,
+    // then apply N-frame hysteresis so slow head turns are picked up reliably without flicker ----
     let pose: LiveMetrics["pose"] = "unknown"
     if (faceBox && skinPx > 100) {
       const fx0 = faceBox.x * W
       const fw = faceBox.w * W
       const midX = fx0 + fw / 2
+
+      // Signal 1: density skew (left vs right half of face box)
       let leftSkin = 0, rightSkin = 0
       for (let y = 0; y < H; y += 2) {
         for (let x = 0; x < W; x += 2) {
@@ -242,13 +279,43 @@ export function FaceScanWizard() {
       }
       const total = leftSkin + rightSkin
       const skew = total > 0 ? (leftSkin - rightSkin) / total : 0
-      // Aspect ratio also drops when face is turned (narrower)
+      smoothSkewRef.current = smoothSkewRef.current * 0.65 + skew * 0.35
+      const sk = smoothSkewRef.current
+
+      // Signal 2: face centroid offset within the face box (normalized -1..1)
+      // When user turns left, visible skin centroid shifts toward the left side of the box.
+      const cxAbs = cx * W
+      const centroidOff = fw > 0 ? (cxAbs - midX) / (fw / 2) : 0
+
+      // Combined turn signal (weighted)
+      const turn = sk * 0.6 + centroidOff * 0.4
+
+      // Signal 3: aspect ratio — narrower when face is turned
       const ar = faceBox.w / Math.max(0.001, faceBox.h)
-      const turned = ar < 0.78  // front faces typically have ar ~0.8-0.95
-      if (Math.abs(skew) < 0.14 && !turned) pose = "front"
-      else if (skew > 0.14) pose = "left"   // skin denser on left of face box → user turned left
-      else if (skew < -0.14) pose = "right" // skin denser on right → user turned right
-      else pose = "front" // ambiguous, default to front
+
+      // Vote per frame with relaxed thresholds (catches slow turns)
+      let frameVote: LiveMetrics["pose"]
+      if (turn > 0.10 || (sk > 0.08 && ar < 0.85)) frameVote = "left"
+      else if (turn < -0.10 || (sk < -0.08 && ar < 0.85)) frameVote = "right"
+      else if (Math.abs(turn) < 0.07 && ar >= 0.78) frameVote = "front"
+      else frameVote = poseVoteRef.current.current === "unknown" ? "front" : poseVoteRef.current.current
+
+      // Hysteresis: increment the winning bucket, decay the others; flip pose only after 3 frames of consistent vote
+      const v = poseVoteRef.current
+      v.front = frameVote === "front" ? Math.min(8, v.front + 1) : Math.max(0, v.front - 1)
+      v.left  = frameVote === "left"  ? Math.min(8, v.left  + 1) : Math.max(0, v.left  - 1)
+      v.right = frameVote === "right" ? Math.min(8, v.right + 1) : Math.max(0, v.right - 1)
+
+      const winner: LiveMetrics["pose"] =
+        v.front >= v.left && v.front >= v.right ? "front" :
+        v.left  >= v.right ? "left" : "right"
+      const winnerScore = winner === "front" ? v.front : winner === "left" ? v.left : v.right
+      // Only switch the committed pose after 3 consistent frames; otherwise keep the previous one
+      if (winnerScore >= 3) v.current = winner
+      pose = v.current === "unknown" ? winner : v.current
+    } else {
+      // No face → reset votes
+      poseVoteRef.current = { front: 0, left: 0, right: 0, current: "unknown" }
     }
 
     // ---- Spot / acne (kept for capture-time analysis but NOT shown live as labels) ----
@@ -317,12 +384,12 @@ export function FaceScanWizard() {
     }
 
     const facePresent = coverage > 0.06
-    const goodLight = brightness > 0.30 && brightness < 0.85
-    const centered = facePresent && Math.abs(cx - 0.5) < 0.20 && Math.abs(cy - 0.5) < 0.22 && goodLight
+    const goodLight = brightness > 0.28 && brightness < 0.88
+    const centered = facePresent && Math.abs(cx - 0.5) < 0.24 && Math.abs(cy - 0.5) < 0.26 && goodLight
     // Pose check vs activeAngle (computed in tick)
     const poseOk = false  // placeholder; tick effect will set quality below using current activeAngle
     // Quality: low motion + good sharpness + good light + centered face
-    const stillness = 1 - Math.min(1, motion * 1.4)
+    const stillness = 1 - Math.min(1, motion * 1.2)
     const quality = facePresent ? Math.max(0, Math.min(1, 0.30 * stillness + 0.30 * sharpness + 0.20 * (goodLight ? 1 : 0) + 0.20 * (centered ? 1 : 0))) : 0
     return { facePresent, centered, brightness, faceCoverage: coverage, faceBox, spots, counts, motion, sharpness, poseOk, pose, quality }
   }, [])
@@ -346,7 +413,7 @@ export function FaceScanWizard() {
     ctx.restore()
 
     // Face oval guide
-    const oneGood = m.centered && m.motion < 0.18 && m.sharpness > 0.18
+    const oneGood = m.centered && m.motion < 0.28 && m.sharpness > 0.14
     ctx.lineWidth = 2.5
     ctx.setLineDash([10, 8])
     ctx.strokeStyle = oneGood ? "rgba(16,185,129,0.95)" : m.facePresent ? "rgba(245,158,11,0.95)" : "rgba(255,255,255,0.55)"
@@ -427,6 +494,9 @@ export function FaceScanWizard() {
     })
     bestRef.current = { score: 0, dataUrl: null }
     darkCircleHistRef.current = { left: 0, right: 0 }
+    poseVoteRef.current = { front: 0, left: 0, right: 0, current: "unknown" }
+    smoothMotionRef.current = 0
+    smoothSkewRef.current = 0
     lastStableRef.current = 0; setStableMs(0)
     return true
   }, [activeAngle])
@@ -456,7 +526,7 @@ export function FaceScanWizard() {
         const conditionsGood =
           autoCapture && tab === "scan" && !angles[activeAngle] &&
           m.facePresent && m.centered && poseOk &&
-          m.motion < 0.18 && m.sharpness > 0.18
+          m.motion < 0.28 && m.sharpness > 0.14
 
         if (conditionsGood) {
           lastStableRef.current += dt
@@ -478,8 +548,8 @@ export function FaceScanWizard() {
             commitBestFrame()
           }
         } else {
-          // Reset progress if conditions break, but keep best frame buffer (small grace)
-          lastStableRef.current = Math.max(0, lastStableRef.current - dt * 1.5)
+          // Reset progress if conditions break, but keep best frame buffer (gentle decay so brief blips don't restart)
+          lastStableRef.current = Math.max(0, lastStableRef.current - dt * 0.6)
           setStableMs(lastStableRef.current)
         }
       }
