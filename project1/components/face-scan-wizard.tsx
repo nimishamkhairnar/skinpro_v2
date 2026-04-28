@@ -900,11 +900,11 @@ export function FaceScanWizard() {
                     </div>
                   )}
 
-                  {/* Camera frame — refined dark bezel with subtle glow ring */}
-                  <div className="relative mb-4 mx-auto max-w-2xl">
-                    {/* Soft ambient glow behind the frame */}
-                    <div aria-hidden className="absolute -inset-4 bg-gradient-to-br from-primary/15 via-fuchsia-500/10 to-amber-500/10 blur-2xl rounded-[28px] -z-10" />
-                    <div className="relative rounded-[22px] bg-black overflow-hidden aspect-[4/3] ring-1 ring-white/10 shadow-2xl shadow-black/40">
+                  {/* Camera frame — portrait, edge-to-edge on mobile, large on desktop */}
+                  <div className="relative mb-4 -mx-4 sm:mx-auto sm:max-w-xl">
+                    {/* Soft ambient glow behind the frame (desktop only — hidden on edge-to-edge mobile) */}
+                    <div aria-hidden className="pointer-events-none absolute -inset-4 bg-gradient-to-br from-primary/15 via-fuchsia-500/10 to-amber-500/10 blur-2xl rounded-[28px] -z-10 hidden sm:block" />
+                    <div className="relative bg-black overflow-hidden ring-1 ring-white/10 shadow-2xl shadow-black/40 sm:rounded-[24px] aspect-[3/4] sm:aspect-[4/5] max-h-[78vh]">
                       <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
                       <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
                       <canvas ref={captureRef} className="hidden" />
@@ -979,28 +979,43 @@ export function FaceScanWizard() {
                     )}
 
                     {!stream && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-black p-6 text-center">
-                        {/* Decorative concentric rings */}
+                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-black px-6 py-10 text-center">
+                        {/* Decorative concentric rings (responsive) */}
                         <div aria-hidden className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                          <div className="w-72 h-72 rounded-full border border-white/5" />
-                          <div className="absolute w-56 h-56 rounded-full border border-white/5" />
-                          <div className="absolute w-40 h-40 rounded-full border border-white/5" />
+                          <div className="w-[88%] aspect-square rounded-full border border-white/[0.04]" />
+                          <div className="absolute w-[70%] aspect-square rounded-full border border-white/[0.05]" />
+                          <div className="absolute w-[52%] aspect-square rounded-full border border-white/[0.06]" />
+                          <div className="absolute w-[34%] aspect-square rounded-full border border-white/[0.08]" />
                         </div>
-                        <div className="relative mb-5">
+                        {/* Subtle scanning beam */}
+                        <div aria-hidden className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/60 to-transparent" style={{ animation: "scan-beam 3.2s ease-in-out infinite" }} />
+                        <style>{`
+                          @keyframes scan-beam {
+                            0%, 100% { transform: translateY(0); opacity: 0 }
+                            10%, 90% { opacity: 1 }
+                            50% { transform: translateY(70vh); opacity: 1 }
+                          }
+                        `}</style>
+
+                        <div className="relative mb-6">
                           <div className="absolute inset-0 bg-primary/40 rounded-full blur-2xl animate-pulse" />
-                          <div className="relative w-20 h-20 rounded-3xl bg-gradient-to-br from-primary to-fuchsia-500 flex items-center justify-center shadow-2xl ring-1 ring-white/20">
-                            <ScanFace className="w-10 h-10 text-white" />
+                          <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-3xl bg-gradient-to-br from-primary to-fuchsia-500 flex items-center justify-center shadow-2xl ring-1 ring-white/20">
+                            <ScanFace className="w-12 h-12 sm:w-14 sm:h-14 text-white" strokeWidth={1.7} />
                           </div>
                         </div>
-                        <h3 className="text-white text-xl font-bold mb-1.5 tracking-tight">Ready when you are</h3>
-                        <p className="text-slate-400 text-xs sm:text-sm mb-6 max-w-xs leading-relaxed">
+                        <h3 className="text-white text-2xl sm:text-3xl font-bold mb-2 tracking-tight">Ready when you are</h3>
+                        <p className="text-slate-400 text-sm sm:text-base mb-7 max-w-sm leading-relaxed">
                           Frames stay on your device. Nothing is uploaded until you press Analyze.
                         </p>
-                        <Button size="lg" onClick={startCamera} className="rounded-full gap-2 bg-white text-slate-900 hover:bg-slate-100 font-semibold shadow-2xl px-7 h-12">
-                          <Camera className="w-4 h-4" /> Enable camera
+                        <Button size="lg" onClick={startCamera} className="rounded-full gap-2 bg-white text-slate-900 hover:bg-slate-100 font-semibold shadow-2xl px-8 h-[52px] text-[15px] min-w-[200px]">
+                          <Camera className="w-[18px] h-[18px]" /> Enable camera
                         </Button>
-                        <div className="mt-5 flex items-center gap-1.5 text-[10px] text-slate-500">
-                          <ShieldCheck className="w-3 h-3" /> Private · processed on-device
+                        <div className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-slate-400">
+                          <span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> On-device</span>
+                          <span className="text-slate-600">·</span>
+                          <span className="inline-flex items-center gap-1.5"><Eye className="w-3.5 h-3.5 text-sky-400" /> AI tracking</span>
+                          <span className="text-slate-600">·</span>
+                          <span className="inline-flex items-center gap-1.5"><Sparkles className="w-3.5 h-3.5 text-amber-400" /> 12 concerns</span>
                         </div>
                       </div>
                     )}
