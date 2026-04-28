@@ -167,12 +167,8 @@ export function MobileBottomNav() {
                         <span className="absolute -inset-x-4 top-0 h-6 bg-gradient-to-b from-white/60 via-white/0 to-transparent blur-md animate-mbn-scan" />
                       </span>
 
-                      {/* Icon with twinkling "eye" dot */}
-                      <span className="relative inline-flex items-center justify-center">
-                        <Icon className="w-7 h-7 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.25)]" strokeWidth={2.5} />
-                        {/* Tiny twinkling pupil overlay */}
-                        <span className="absolute top-[12px] right-[10px] w-[3px] h-[3px] rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)] animate-mbn-eye" />
-                      </span>
+                      {/* Icon — natural smile, no eye twinkle */}
+                      <Icon className="relative w-7 h-7 text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.25)]" strokeWidth={2.5} />
 
                       {lastScore != null && (
                         <span
@@ -258,14 +254,6 @@ export function MobileBottomNav() {
           100% { transform: translateY(420%); opacity: 0; }
         }
         .animate-mbn-scan { animation: mbn-scan 3.4s ease-in-out infinite; }
-
-        @keyframes mbn-eye {
-          0%, 92%, 100% { opacity: 1; transform: scale(1); }
-          94%           { opacity: 0; transform: scale(0.2); }
-          96%           { opacity: 1; transform: scale(1.4); }
-          98%           { opacity: 1; transform: scale(1); }
-        }
-        .animate-mbn-eye { animation: mbn-eye 4s ease-in-out infinite; }
 
         @keyframes mbn-twinkle {
           0%, 100% { opacity: 0; transform: scale(0.4); }
