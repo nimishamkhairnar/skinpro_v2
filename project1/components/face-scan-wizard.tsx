@@ -862,83 +862,100 @@ export function FaceScanWizard() {
                 </TabsList>
 
                 <TabsContent value="scan">
-                  {/* Compact horizontal stepper — only show if Deep mode (3 angles) */}
+                  {/* Minimal segmented stepper — only show if Deep mode (3 angles) */}
                   {!quickMode && (
-                    <div className="flex items-center justify-center gap-1 sm:gap-2 mb-5">
-                      {ANGLES.map((a, i) => {
-                        const captured = !!angles[a.id]
-                        const active = activeAngle === a.id
-                        return (
-                          <div key={a.id} className="flex items-center gap-1 sm:gap-2">
-                            <button
-                              onClick={() => setActiveAngle(a.id)}
-                              className={`relative flex items-center gap-2 px-3 sm:px-4 h-10 rounded-full text-xs sm:text-sm font-semibold transition-all ${
-                                captured
-                                  ? "bg-emerald-500 text-white shadow-md"
-                                  : active
-                                  ? "bg-primary text-primary-foreground shadow-md ring-4 ring-primary/20"
-                                  : "bg-muted text-muted-foreground hover:bg-muted/80"
-                              }`}
-                            >
-                              <span className={`w-5 h-5 rounded-full text-[10px] flex items-center justify-center font-bold ${captured ? "bg-white/20" : active ? "bg-white/20" : "bg-background border border-border"}`}>
-                                {captured ? "✓" : i + 1}
-                              </span>
-                              <span className="hidden sm:inline">{a.label}</span>
-                              <span className="sm:hidden">{a.emoji}</span>
-                            </button>
-                            {i < ANGLES.length - 1 && (
-                              <div className={`w-4 sm:w-8 h-0.5 rounded-full transition ${angles[a.id] ? "bg-emerald-400" : "bg-border"}`} />
-                            )}
-                          </div>
-                        )
-                      })}
+                    <div className="mx-auto max-w-md mb-5">
+                      <div className="flex items-center justify-between gap-1 px-1">
+                        {ANGLES.map((a, i) => {
+                          const captured = !!angles[a.id]
+                          const active = activeAngle === a.id
+                          return (
+                            <div key={a.id} className="flex items-center flex-1">
+                              <button
+                                onClick={() => setActiveAngle(a.id)}
+                                className="flex flex-col items-center gap-1.5 group flex-shrink-0"
+                              >
+                                <div className={`relative w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold transition-all ${
+                                  captured
+                                    ? "bg-emerald-500 text-white"
+                                    : active
+                                    ? "bg-foreground text-background ring-4 ring-foreground/10"
+                                    : "bg-muted text-muted-foreground border border-border"
+                                }`}>
+                                  {captured ? <CheckCircle2 className="w-4 h-4" strokeWidth={2.5} /> : i + 1}
+                                </div>
+                                <span className={`text-[10px] font-semibold tracking-wide uppercase ${
+                                  active ? "text-foreground" : captured ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"
+                                }`}>{a.label}</span>
+                              </button>
+                              {i < ANGLES.length - 1 && (
+                                <div className="flex-1 h-px mx-2 bg-border relative overflow-hidden -mt-4">
+                                  <div className={`absolute inset-y-0 left-0 transition-all duration-500 ${captured ? "w-full bg-emerald-500" : "w-0"}`} />
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
                     </div>
                   )}
 
-                  {/* Camera frame with gradient border */}
-                  <div className="relative rounded-2xl p-[2px] bg-gradient-to-br from-primary via-fuchsia-500 to-amber-500 mb-4 mx-auto max-w-2xl shadow-2xl shadow-primary/20">
-                    <div className="relative rounded-[14px] bg-black overflow-hidden aspect-[4/3]">
+                  {/* Camera frame — refined dark bezel with subtle glow ring */}
+                  <div className="relative mb-4 mx-auto max-w-2xl">
+                    {/* Soft ambient glow behind the frame */}
+                    <div aria-hidden className="absolute -inset-4 bg-gradient-to-br from-primary/15 via-fuchsia-500/10 to-amber-500/10 blur-2xl rounded-[28px] -z-10" />
+                    <div className="relative rounded-[22px] bg-black overflow-hidden aspect-[4/3] ring-1 ring-white/10 shadow-2xl shadow-black/40">
                       <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
                       <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
                       <canvas ref={captureRef} className="hidden" />
                       <canvas ref={analyzerRef} className="hidden" />
 
-                    {stream && (
-                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
-                        <div className={`px-3 py-1.5 rounded-full text-xs font-semibold backdrop-blur shadow ${
-                          !live.facePresent ? "bg-black/65 text-white" :
-                          !live.centered ? "bg-amber-500/90 text-white" :
-                          !live.poseOk ? "bg-indigo-500/90 text-white" :
-                          live.motion >= 0.18 ? "bg-orange-500/90 text-white" :
-                          live.sharpness < 0.18 ? "bg-orange-500/90 text-white" :
-                          live.brightness < 0.30 ? "bg-orange-500/90 text-white" :
-                          angles[activeAngle] ? "bg-emerald-500/90 text-white" :
-                          "bg-emerald-500/90 text-white"
-                        }`}>
-                          {!live.facePresent ? "Looking for your face…" :
-                           !live.centered ? "Center your face in the oval" :
-                           !live.poseOk ? (activeAngle === "left" ? "Slowly turn your head to your LEFT" : activeAngle === "right" ? "Slowly turn your head to your RIGHT" : "Look straight at the camera") :
-                           live.brightness < 0.30 ? "Need more light" :
-                           live.motion >= 0.18 ? "Hold still — slight shake detected" :
-                           live.sharpness < 0.18 ? "Hold still — image is blurry" :
-                           angles[activeAngle] ? "✓ Captured" :
-                           "✓ Holding steady — capturing best frame…"}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 justify-end max-w-[55%]">
-                          {live.counts.darkcircle > 0 && (
-                            <div className="px-2 py-1 rounded-full text-[10px] font-semibold bg-indigo-500/90 text-white backdrop-blur shadow">
-                              {live.counts.darkcircle} dark circle{live.counts.darkcircle !== 1 ? "s" : ""}
+                    {stream && (() => {
+                      // Compute single source of truth for the status
+                      const status =
+                        !live.facePresent ? { tone: "neutral", icon: ScanFace, msg: "Looking for your face" } :
+                        !live.centered ? { tone: "warn", icon: Target, msg: "Center your face in the oval" } :
+                        !live.poseOk ? { tone: "info", icon: activeAngle === "left" ? ArrowLeft : activeAngle === "right" ? ArrowRight : ScanFace, msg: activeAngle === "left" ? "Slowly turn left" : activeAngle === "right" ? "Slowly turn right" : "Look straight ahead" } :
+                        live.brightness < 0.30 ? { tone: "warn", icon: Sun, msg: "Need more light" } :
+                        live.motion >= 0.18 ? { tone: "warn", icon: Activity, msg: "Hold still" } :
+                        live.sharpness < 0.18 ? { tone: "warn", icon: Activity, msg: "Steady — focusing" } :
+                        angles[activeAngle] ? { tone: "good", icon: CheckCircle2, msg: "Captured" } :
+                        { tone: "good", icon: CheckCircle2, msg: "Hold steady — capturing" }
+                      const StatusIcon = status.icon
+                      const dotColor = status.tone === "good" ? "bg-emerald-400" : status.tone === "warn" ? "bg-amber-400" : status.tone === "info" ? "bg-sky-400" : "bg-white/70"
+                      return (
+                        <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none">
+                          {/* Primary status — glass pill */}
+                          <div className="inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md text-white text-xs font-medium ring-1 ring-white/10 shadow-lg max-w-[62%]">
+                            <span className="relative flex h-2 w-2 shrink-0">
+                              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${dotColor}`} />
+                              <span className={`relative inline-flex rounded-full h-2 w-2 ${dotColor}`} />
+                            </span>
+                            <StatusIcon className="w-3.5 h-3.5 opacity-90 shrink-0" />
+                            <span className="truncate leading-tight">{status.msg}</span>
+                          </div>
+                          {/* Right-side compact metric chips */}
+                          <div className="flex flex-col items-end gap-1.5 max-w-[36%]">
+                            <div className="flex items-center gap-1.5">
+                              <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-semibold ring-1 ring-white/10 tabular-nums">
+                                <Sun className="w-3 h-3 text-amber-300" />
+                                {Math.round(live.brightness * 100)}
+                              </div>
+                              <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-semibold ring-1 ring-white/10 tabular-nums">
+                                <Sparkles className="w-3 h-3 text-emerald-300" />
+                                {Math.round(live.quality * 100)}
+                              </div>
                             </div>
-                          )}
-                          <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
-                            ☼ {Math.round(live.brightness * 100)}%
-                          </div>
-                          <div className="px-2 py-1 rounded-full text-[10px] font-medium bg-black/60 text-white backdrop-blur">
-                            ⌖ Q {Math.round(live.quality * 100)}
+                            {live.counts.darkcircle > 0 && (
+                              <div className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-indigo-500/85 backdrop-blur-md text-white text-[10px] font-semibold ring-1 ring-white/20">
+                                <Eye className="w-3 h-3" />
+                                {live.counts.darkcircle} dark circle{live.counts.darkcircle !== 1 ? "s" : ""}
+                              </div>
+                            )}
                           </div>
                         </div>
-                      </div>
-                    )}
+                      )
+                    })()}
 
                     {/* Animated movement guide (left/right turns) */}
                     {stream && live.facePresent && !live.poseOk && !angles[activeAngle] && activeAngle !== "front" && (
@@ -947,75 +964,87 @@ export function FaceScanWizard() {
                       </div>
                     )}
 
-                    {/* 8-second progress ring (bottom center) */}
+                    {/* Refined hold-timer ring (bottom center) */}
                     {stream && stableMs > 0 && !angles[activeAngle] && (
-                      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-none">
+                      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 pointer-events-none">
                         <HoldProgress ms={stableMs} total={8000} />
                       </div>
                     )}
 
+                    {/* Slim bottom progress line */}
                     {stream && (
-                      <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/30">
-                        <div className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500 transition-all" style={{ width: `${Math.min(100, (stableMs / 8000) * 100)}%` }} />
+                      <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/5">
+                        <div className="h-full bg-gradient-to-r from-emerald-400 via-emerald-500 to-emerald-400 transition-all duration-150" style={{ width: `${Math.min(100, (stableMs / 8000) * 100)}%` }} />
                       </div>
                     )}
 
                     {!stream && (
-                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 text-center">
-                        <div className="relative mb-4">
+                      <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-black p-6 text-center">
+                        {/* Decorative concentric rings */}
+                        <div aria-hidden className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <div className="w-72 h-72 rounded-full border border-white/5" />
+                          <div className="absolute w-56 h-56 rounded-full border border-white/5" />
+                          <div className="absolute w-40 h-40 rounded-full border border-white/5" />
+                        </div>
+                        <div className="relative mb-5">
                           <div className="absolute inset-0 bg-primary/40 rounded-full blur-2xl animate-pulse" />
-                          <div className="relative w-20 h-20 rounded-2xl bg-gradient-to-br from-primary to-fuchsia-500 flex items-center justify-center shadow-2xl">
+                          <div className="relative w-20 h-20 rounded-3xl bg-gradient-to-br from-primary to-fuchsia-500 flex items-center justify-center shadow-2xl ring-1 ring-white/20">
                             <ScanFace className="w-10 h-10 text-white" />
                           </div>
                         </div>
-                        <h3 className="text-white text-xl font-bold mb-1">Tap to enable camera</h3>
-                        <p className="text-slate-400 text-xs sm:text-sm mb-5 max-w-sm">
+                        <h3 className="text-white text-xl font-bold mb-1.5 tracking-tight">Ready when you are</h3>
+                        <p className="text-slate-400 text-xs sm:text-sm mb-6 max-w-xs leading-relaxed">
                           Frames stay on your device. Nothing is uploaded until you press Analyze.
                         </p>
-                        <Button size="lg" onClick={startCamera} className="rounded-xl gap-2 bg-white text-slate-900 hover:bg-slate-100 font-semibold shadow-xl px-6 h-12">
+                        <Button size="lg" onClick={startCamera} className="rounded-full gap-2 bg-white text-slate-900 hover:bg-slate-100 font-semibold shadow-2xl px-7 h-12">
                           <Camera className="w-4 h-4" /> Enable camera
                         </Button>
+                        <div className="mt-5 flex items-center gap-1.5 text-[10px] text-slate-500">
+                          <ShieldCheck className="w-3 h-3" /> Private · processed on-device
+                        </div>
                       </div>
                     )}
                     </div>
                   </div>
 
                   {stream && (
-                    <div className="mt-4 grid grid-cols-2 gap-2 sm:gap-3">
+                    <div className="mt-5 flex items-center justify-center gap-3 sm:gap-5">
+                      {/* Left: auto-capture toggle */}
                       <button
                         onClick={() => setAutoCapture(!autoCapture)}
-                        className={`group relative flex items-center gap-2.5 p-3 rounded-2xl border-2 transition-all active:scale-[0.98] touch-manipulation ${
+                        aria-pressed={autoCapture}
+                        className={`group inline-flex items-center gap-2 h-11 px-3.5 rounded-full border transition-all active:scale-95 touch-manipulation ${
                           autoCapture
-                            ? "border-primary bg-primary/5 shadow-sm"
-                            : "border-border bg-card hover:border-primary/40"
+                            ? "border-primary/40 bg-primary/10 text-foreground shadow-sm"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground"
                         }`}
                       >
-                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition ${
-                          autoCapture ? "bg-gradient-to-br from-primary to-fuchsia-500 text-white shadow-md" : "bg-muted text-muted-foreground"
-                        }`}>
-                          <Zap className="w-4 h-4" fill={autoCapture ? "currentColor" : "none"} />
-                        </div>
-                        <div className="text-left min-w-0 flex-1">
-                          <div className="text-[11px] sm:text-xs font-bold leading-tight">Auto-capture</div>
-                          <div className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                            {autoCapture ? "On — hold steady" : "Tap to enable"}
-                          </div>
-                        </div>
+                        <span className={`relative w-8 h-5 rounded-full transition-colors ${autoCapture ? "bg-primary" : "bg-muted"}`}>
+                          <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${autoCapture ? "translate-x-3" : "translate-x-0"}`} />
+                        </span>
+                        <span className="text-xs font-semibold">Auto</span>
                       </button>
 
+                      {/* Center: Pro shutter button */}
                       <button
                         onClick={captureCurrent}
-                        className="relative flex items-center gap-2.5 p-3 rounded-2xl border-2 border-border bg-gradient-to-br from-card to-muted/40 hover:border-primary/40 active:scale-[0.98] transition-all touch-manipulation"
+                        aria-label="Capture frame"
+                        className="group relative w-16 h-16 rounded-full p-1 ring-2 ring-foreground/20 hover:ring-foreground/40 active:scale-95 transition-all touch-manipulation"
                       >
-                        <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-md">
-                          <Camera className="w-4 h-4" />
-                        </div>
-                        <div className="text-left min-w-0 flex-1">
-                          <div className="text-[11px] sm:text-xs font-bold leading-tight">Snap now</div>
-                          <div className="text-[10px] text-muted-foreground leading-tight mt-0.5 truncate">
-                            {ANGLES.find(x => x.id === activeAngle)?.label} angle
-                          </div>
-                        </div>
+                        <span className="block w-full h-full rounded-full bg-gradient-to-br from-white to-slate-200 dark:from-slate-100 dark:to-slate-300 group-active:scale-90 transition-transform shadow-inner" />
+                        <span className="absolute inset-0 flex items-center justify-center text-slate-700">
+                          <Camera className="w-5 h-5" strokeWidth={2.2} />
+                        </span>
+                      </button>
+
+                      {/* Right: Reset / Retake */}
+                      <button
+                        onClick={() => { setAngles({ front: null, left: null, right: null }); setActiveAngle("front"); bestRef.current = { score: 0, dataUrl: null }; lastStableRef.current = 0; setStableMs(0) }}
+                        disabled={filledCount === 0}
+                        className="inline-flex items-center gap-2 h-11 px-3.5 rounded-full border border-border bg-card text-muted-foreground hover:text-foreground hover:border-foreground/30 active:scale-95 transition-all touch-manipulation disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span className="text-xs font-semibold">Retake</span>
                       </button>
                     </div>
                   )}
@@ -1972,25 +2001,28 @@ function RoutineTimeline({ routine }: { routine: Record<string, string[]> }) {
 function MovementGuide({ direction }: { direction: "left" | "right" }) {
   const Icon = direction === "left" ? ArrowLeft : ArrowRight
   return (
-    <div className="flex flex-col items-center gap-2 select-none">
-      <div className={`relative ${direction === "left" ? "" : "scale-x-[-1]"}`}>
-        <div className="w-24 h-24 rounded-full bg-indigo-500/15 backdrop-blur flex items-center justify-center animate-pulse">
-          <div
-            className="w-16 h-16 rounded-full bg-indigo-500/95 text-white flex items-center justify-center shadow-2xl"
-            style={{ animation: "skin-slide 1.4s ease-in-out infinite" }}
-          >
-            <Icon className="w-9 h-9" strokeWidth={2.5} />
-          </div>
-        </div>
+    <div className="flex flex-col items-center gap-2.5 select-none">
+      {/* Refined arrow with sliding motion */}
+      <div className="relative w-20 h-20 rounded-full bg-white/8 backdrop-blur-md ring-1 ring-white/20 flex items-center justify-center overflow-hidden">
+        <span aria-hidden className="absolute inset-0 rounded-full bg-sky-400/15 animate-ping" style={{ animationDuration: "1.6s" }} />
+        <Icon
+          className="w-10 h-10 text-white drop-shadow-lg"
+          strokeWidth={2.4}
+          style={{ animation: `mg-slide-${direction} 1.4s ease-in-out infinite` }}
+        />
         <style>{`
-          @keyframes skin-slide {
-            0%, 100% { transform: translateX(0); }
-            50% { transform: translateX(-22px); }
+          @keyframes mg-slide-left {
+            0%, 100% { transform: translateX(4px); opacity: 0.85 }
+            50% { transform: translateX(-6px); opacity: 1 }
+          }
+          @keyframes mg-slide-right {
+            0%, 100% { transform: translateX(-4px); opacity: 0.85 }
+            50% { transform: translateX(6px); opacity: 1 }
           }
         `}</style>
       </div>
-      <div className="px-3 py-1.5 rounded-full bg-indigo-600/95 text-white text-xs font-semibold shadow-lg">
-        Turn your head {direction.toUpperCase()}
+      <div className="px-3 py-1.5 rounded-full bg-black/60 backdrop-blur-md ring-1 ring-white/15 text-white text-[11px] font-semibold tracking-wide uppercase">
+        Turn {direction}
       </div>
     </div>
   )
@@ -1998,21 +2030,34 @@ function MovementGuide({ direction }: { direction: "left" | "right" }) {
 
 function HoldProgress({ ms, total }: { ms: number; total: number }) {
   const pct = Math.min(100, (ms / total) * 100)
-  const r = 22
+  const r = 26
   const c = 2 * Math.PI * r
   const offset = c - (pct / 100) * c
   const sec = Math.max(0, Math.ceil((total - ms) / 1000))
   return (
-    <div className="relative w-14 h-14 bg-black/55 rounded-full backdrop-blur shadow-lg flex items-center justify-center">
-      <svg viewBox="0 0 56 56" className="absolute inset-0 -rotate-90 w-full h-full">
-        <circle cx="28" cy="28" r={r} fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth="4" />
-        <circle
-          cx="28" cy="28" r={r} fill="none" stroke="#10b981" strokeWidth="4" strokeLinecap="round"
-          strokeDasharray={c} strokeDashoffset={offset}
-          style={{ transition: "stroke-dashoffset 0.18s linear" }}
-        />
-      </svg>
-      <div className="text-white font-bold text-sm tabular-nums">{sec}s</div>
+    <div className="relative w-16 h-16 flex items-center justify-center">
+      {/* Glowing backdrop */}
+      <div aria-hidden className="absolute inset-0 rounded-full bg-emerald-500/20 blur-md" />
+      <div className="relative w-full h-full rounded-full bg-black/65 backdrop-blur-md ring-1 ring-white/15 shadow-xl flex items-center justify-center">
+        <svg viewBox="0 0 64 64" className="absolute inset-0 -rotate-90 w-full h-full">
+          <circle cx="32" cy="32" r={r} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="3" />
+          <circle
+            cx="32" cy="32" r={r} fill="none" stroke="url(#hp-grad)" strokeWidth="3" strokeLinecap="round"
+            strokeDasharray={c} strokeDashoffset={offset}
+            style={{ transition: "stroke-dashoffset 0.18s linear" }}
+          />
+          <defs>
+            <linearGradient id="hp-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#34d399" />
+              <stop offset="100%" stopColor="#10b981" />
+            </linearGradient>
+          </defs>
+        </svg>
+        <div className="flex flex-col items-center leading-none">
+          <div className="text-white font-bold text-base tabular-nums">{sec}</div>
+          <div className="text-[8px] text-white/60 font-semibold tracking-wider uppercase mt-0.5">hold</div>
+        </div>
+      </div>
     </div>
   )
 }
