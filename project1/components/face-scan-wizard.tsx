@@ -95,7 +95,12 @@ function pushHistoryEntry(result: AnalysisResult) {
 
 interface LiveMetrics {
   facePresent: boolean; centered: boolean; brightness: number; faceCoverage: number
-  faceBox?: { x: number; y: number; w: number; h: number } // normalized 0-1
+  faceBox?: { x: number; y: number; w: number; h: number } // normalized 0-1, in raw video coords
+  landmarks?: { x: number; y: number }[]   // 468 normalized landmarks (when MediaPipe is ready)
+  yaw?: number       // degrees, +left / -right (user's perspective)
+  pitch?: number     // degrees, +up / -down
+  roll?: number      // degrees
+  expression?: { smile: number; blink: number; mouthOpen: number; browUp: number } // 0-1 each
   spots: { x: number; y: number; r: number; type: "acne" | "shine" | "dark" | "darkcircle"; confident?: boolean }[]
   counts: { acne: number; darkcircle: number; shine: number; dark: number }
   motion: number       // 0-1, lower = stiller (good)
@@ -103,6 +108,7 @@ interface LiveMetrics {
   poseOk: boolean      // face is positioned correctly for the active angle
   pose: "front" | "left" | "right" | "unknown"
   quality: number      // 0-1 overall capture quality
+  tracking: boolean    // true when MediaPipe FaceLandmarker is producing results
 }
 
 export function FaceScanWizard() {
@@ -115,7 +121,7 @@ export function FaceScanWizard() {
   const [error, setError] = useState<string | null>(null)
   const [autoCapture, setAutoCapture] = useState(true)
   const [quickMode, setQuickMode] = useState(true)
-  const [live, setLive] = useState<LiveMetrics>({ facePresent: false, centered: false, brightness: 0, faceCoverage: 0, spots: [], counts: { acne: 0, darkcircle: 0, shine: 0, dark: 0 }, motion: 1, sharpness: 0, poseOk: false, pose: "unknown", quality: 0 })
+  const [live, setLive] = useState<LiveMetrics>({ facePresent: false, centered: false, brightness: 0, faceCoverage: 0, spots: [], counts: { acne: 0, darkcircle: 0, shine: 0, dark: 0 }, motion: 1, sharpness: 0, poseOk: false, pose: "unknown", quality: 0, tracking: false })
   const [stableMs, setStableMs] = useState(0)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -135,6 +141,16 @@ export function FaceScanWizard() {
   const smoothSkewRef = useRef<number>(0)
   // Pose hysteresis: how many consecutive frames in each candidate pose
   const poseVoteRef = useRef<{ front: number; left: number; right: number; current: LiveMetrics["pose"] }>({ front: 0, left: 0, right: 0, current: "unknown" })
+  // ── MediaPipe FaceLandmarker (professional face tracking) ──
+  const landmarkerRef = useRef<any>(null)
+  const landmarkerResultRef = useRef<any>(null)
+  const landmarkerLastTsRef = useRef<number>(0)
+  const [trackingReady, setTrackingReady] = useState(false)
+  // Smoothed Euler angles + expressions (filled from MediaPipe results)
+  const smoothYawRef = useRef<number>(0)
+  const smoothPitchRef = useRef<number>(0)
+  const smoothRollRef = useRef<number>(0)
+  const smoothExprRef = useRef<{ smile: number; blink: number; mouthOpen: number; browUp: number }>({ smile: 0, blink: 0, mouthOpen: 0, browUp: 0 })
   // Best-frame buffer for current angle: keep highest-quality snapshot during the hold window
   const bestRef = useRef<{ score: number; dataUrl: string | null }>({ score: 0, dataUrl: null })
   // Persistence buffer for dark-circle confidence (need consistent detection across N frames)
@@ -143,6 +159,61 @@ export function FaceScanWizard() {
   const HOLD_MS = 8000
 
   useEffect(() => () => { stream?.getTracks().forEach((t) => t.stop()) }, [stream])
+
+  // ── Lazy-load MediaPipe FaceLandmarker once (industry-grade face tracking) ──
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const vision = await import("@mediapipe/tasks-vision")
+        if (cancelled) return
+        const filesetResolver = await vision.FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
+        )
+        const fl = await vision.FaceLandmarker.createFromOptions(filesetResolver, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            delegate: "GPU",
+          },
+          outputFaceBlendshapes: true,
+          outputFacialTransformationMatrixes: true,
+          runningMode: "VIDEO",
+          numFaces: 1,
+        })
+        if (cancelled) { try { fl.close() } catch {} ; return }
+        landmarkerRef.current = fl
+        setTrackingReady(true)
+      } catch (e) {
+        // MediaPipe failed to load — fall back to heuristic pose detection silently
+        console.warn("[FaceLandmarker] init failed, using fallback:", e)
+      }
+    })()
+    return () => { cancelled = true; try { landmarkerRef.current?.close?.() } catch {} ; landmarkerRef.current = null }
+  }, [])
+
+  // Run MediaPipe detection in its own loop (uses GPU; ~20-30fps without blocking the UI)
+  useEffect(() => {
+    if (!stream || !trackingReady) return
+    let raf = 0
+    const loop = () => {
+      const v = videoRef.current
+      const fl = landmarkerRef.current
+      if (v && v.videoWidth && fl) {
+        const ts = performance.now()
+        // FaceLandmarker requires monotonically increasing timestamps
+        if (ts > landmarkerLastTsRef.current) {
+          landmarkerLastTsRef.current = ts
+          try {
+            const res = fl.detectForVideo(v, ts)
+            landmarkerResultRef.current = (res?.faceLandmarks?.length > 0) ? res : null
+          } catch { landmarkerResultRef.current = null }
+        }
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [stream, trackingReady])
 
   // Listen for global "Start Live Scan" requests (from hero CTA, streak card, etc.)
   useEffect(() => {
@@ -391,7 +462,91 @@ export function FaceScanWizard() {
     // Quality: low motion + good sharpness + good light + centered face
     const stillness = 1 - Math.min(1, motion * 1.2)
     const quality = facePresent ? Math.max(0, Math.min(1, 0.30 * stillness + 0.30 * sharpness + 0.20 * (goodLight ? 1 : 0) + 0.20 * (centered ? 1 : 0))) : 0
-    return { facePresent, centered, brightness, faceCoverage: coverage, faceBox, spots, counts, motion, sharpness, poseOk, pose, quality }
+
+    // ── MediaPipe override (industry-grade): when FaceLandmarker has results,
+    // use its 3D pose matrix + landmarks for face box, pose & expression. ──
+    const lr = landmarkerResultRef.current
+    let landmarks: { x: number; y: number }[] | undefined
+    let yawDeg: number | undefined
+    let pitchDeg: number | undefined
+    let rollDeg: number | undefined
+    let expression: LiveMetrics["expression"] | undefined
+    let mpFacePresent = false
+    let mpFaceBox: LiveMetrics["faceBox"] | undefined
+    let mpCentered = centered
+    let mpPose: LiveMetrics["pose"] | undefined
+
+    if (lr?.faceLandmarks?.[0]?.length) {
+      mpFacePresent = true
+      const lm = lr.faceLandmarks[0] as { x: number; y: number }[]
+      landmarks = lm
+      // Real face box from landmarks
+      let lx = 1, rx = 0, ty = 1, by = 0
+      for (let k = 0; k < lm.length; k++) {
+        const p = lm[k]
+        if (p.x < lx) lx = p.x; if (p.x > rx) rx = p.x
+        if (p.y < ty) ty = p.y; if (p.y > by) by = p.y
+      }
+      mpFaceBox = { x: lx, y: ty, w: rx - lx, h: by - ty }
+      // Recompute centered using real face center
+      const fcx = (lx + rx) / 2, fcy = (ty + by) / 2
+      mpCentered = mpFacePresent && Math.abs(fcx - 0.5) < 0.24 && Math.abs(fcy - 0.5) < 0.28 && goodLight
+
+      // Head pose from facial transformation matrix (column-major 4x4)
+      const tm = lr.facialTransformationMatrixes?.[0]?.data as Float32Array | undefined
+      if (tm && tm.length >= 16) {
+        // Standard rotation matrix Euler extraction (Y-up, right-handed)
+        // R02=tm[8], R12=tm[9], R22=tm[10], R20=tm[2], R21=tm[6], R00=tm[0], R01=tm[4]
+        const r20 = tm[2], r21 = tm[6], r22 = tm[10]
+        const r00 = tm[0], r10 = tm[1]
+        const yawRaw = Math.atan2(-r20, Math.sqrt(r00 * r00 + r10 * r10)) * 180 / Math.PI
+        const pitchRaw = Math.atan2(r21, r22) * 180 / Math.PI
+        const rollRaw = Math.atan2(r10, r00) * 180 / Math.PI
+        smoothYawRef.current = smoothYawRef.current * 0.65 + yawRaw * 0.35
+        smoothPitchRef.current = smoothPitchRef.current * 0.65 + pitchRaw * 0.35
+        smoothRollRef.current = smoothRollRef.current * 0.65 + rollRaw * 0.35
+        yawDeg = smoothYawRef.current
+        pitchDeg = smoothPitchRef.current
+        rollDeg = smoothRollRef.current
+        // Yaw is in raw camera space. The video is mirrored on display (selfie),
+        // so when the user turns their head LEFT (their perspective), yaw goes positive.
+        // Threshold ~12° gives a smooth, natural detect for slow turns.
+        if (yawDeg > 14) mpPose = "left"
+        else if (yawDeg < -14) mpPose = "right"
+        else mpPose = "front"
+      }
+
+      // Blendshapes → expression scores
+      const bs = lr.faceBlendshapes?.[0]?.categories as { categoryName: string; score: number }[] | undefined
+      if (bs && bs.length) {
+        const get = (n: string) => bs.find((c) => c.categoryName === n)?.score ?? 0
+        const smileRaw = Math.min(1, (get("mouthSmileLeft") + get("mouthSmileRight")) * 1.6)
+        const blinkRaw = Math.min(1, (get("eyeBlinkLeft") + get("eyeBlinkRight")) * 0.55)
+        const mouthOpenRaw = Math.min(1, get("jawOpen") * 1.4)
+        const browUpRaw = Math.min(1, (get("browInnerUp") + get("browOuterUpLeft") + get("browOuterUpRight")) * 0.7)
+        const s = smoothExprRef.current
+        s.smile = s.smile * 0.7 + smileRaw * 0.3
+        s.blink = s.blink * 0.5 + blinkRaw * 0.5
+        s.mouthOpen = s.mouthOpen * 0.7 + mouthOpenRaw * 0.3
+        s.browUp = s.browUp * 0.7 + browUpRaw * 0.3
+        expression = { ...s }
+      }
+    }
+
+    const finalFacePresent = mpFacePresent || facePresent
+    const finalFaceBox = mpFaceBox || faceBox
+    const finalCentered = mpFacePresent ? mpCentered : centered
+    const finalPose: LiveMetrics["pose"] = mpPose ?? pose
+    const finalQuality = finalFacePresent
+      ? Math.max(0, Math.min(1, 0.30 * stillness + 0.30 * sharpness + 0.20 * (goodLight ? 1 : 0) + 0.20 * (finalCentered ? 1 : 0)))
+      : 0
+
+    return {
+      facePresent: finalFacePresent, centered: finalCentered, brightness, faceCoverage: coverage,
+      faceBox: finalFaceBox, landmarks, yaw: yawDeg, pitch: pitchDeg, roll: rollDeg, expression,
+      spots, counts, motion, sharpness, poseOk, pose: finalPose, quality: finalQuality,
+      tracking: mpFacePresent,
+    }
   }, [])
 
   const renderOverlay = useCallback((m: LiveMetrics, t: number) => {
@@ -468,6 +623,51 @@ export function FaceScanWizard() {
       ctx.fillStyle = "#fff"
       ctx.fillText(txt, sx - tw / 2 + 4, sy - radius - 5)
     }
+
+    // ── Subtle landmark mesh (when MediaPipe is tracking): drawn as faint dots
+    // on a sparse subset to convey "real-time AI tracking" without visual noise. ──
+    if (m.tracking && m.landmarks && m.landmarks.length) {
+      ctx.save()
+      ctx.fillStyle = oneGood ? "rgba(16,185,129,0.55)" : "rgba(56,189,248,0.55)"
+      // Draw every 6th landmark to keep it light (~78 dots out of 468)
+      for (let i = 0; i < m.landmarks.length; i += 6) {
+        const p = m.landmarks[i]
+        // Video is mirrored on display → flip x
+        const px = (1 - p.x) * W
+        const py = p.y * H
+        ctx.beginPath(); ctx.arc(px, py, 1.1, 0, Math.PI * 2); ctx.fill()
+      }
+      ctx.restore()
+
+      // Direction arrow showing yaw — tiny chevron next to the face box
+      if (m.faceBox && typeof m.yaw === "number") {
+        const fx = (1 - m.faceBox.x - m.faceBox.w) * W
+        const fy = m.faceBox.y * H
+        const fw = m.faceBox.w * W
+        const ay = fy - 14
+        const acx = fx + fw / 2
+        const yawNorm = Math.max(-1, Math.min(1, m.yaw / 30))   // -1..1
+        const ax = acx + yawNorm * 28
+        ctx.save()
+        ctx.fillStyle = "rgba(56,189,248,0.95)"
+        ctx.beginPath(); ctx.arc(ax, ay, 3.5, 0, Math.PI * 2); ctx.fill()
+        ctx.strokeStyle = "rgba(56,189,248,0.5)"
+        ctx.lineWidth = 1.5
+        ctx.beginPath(); ctx.moveTo(acx - 28, ay); ctx.lineTo(acx + 28, ay); ctx.stroke()
+        ctx.restore()
+      }
+
+      // Tiny "AI TRACKING" badge in top-left of the canvas
+      ctx.save()
+      ctx.font = "600 9px ui-sans-serif, system-ui"
+      const badge = "AI TRACKING"
+      const bw = ctx.measureText(badge).width + 16
+      ctx.fillStyle = "rgba(16,185,129,0.92)"
+      ctx.fillRect(10, 10, bw, 16)
+      ctx.fillStyle = "#fff"
+      ctx.fillText(badge, 18, 21)
+      ctx.restore()
+    }
   }, [])
 
   // Snapshot current frame to a JPEG data URL with a quality score (used by best-frame buffer)
@@ -497,6 +697,10 @@ export function FaceScanWizard() {
     poseVoteRef.current = { front: 0, left: 0, right: 0, current: "unknown" }
     smoothMotionRef.current = 0
     smoothSkewRef.current = 0
+    smoothYawRef.current = 0
+    smoothPitchRef.current = 0
+    smoothRollRef.current = 0
+    smoothExprRef.current = { smile: 0, blink: 0, mouthOpen: 0, browUp: 0 }
     lastStableRef.current = 0; setStableMs(0)
     return true
   }, [activeAngle])
