@@ -70,7 +70,7 @@ export function Footer() {
                 </span>
               </Link>
               <p className="text-muted-foreground max-w-md leading-relaxed text-sm sm:text-[15px] mb-6">
-                AI-powered skincare analysis. Scan your face, score 10 concerns, and get a routine that actually works for your skin.
+                <strong className="text-foreground/90">SkinInsight AI</strong> (also known as Skin Insight AI or Skin Score) is a free AI skin analysis web app. Scan your face, score 10 concerns, and get a routine that actually works for your skin.
               </p>
 
               {/* Social */}
