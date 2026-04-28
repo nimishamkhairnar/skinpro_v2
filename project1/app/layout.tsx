@@ -114,9 +114,7 @@ export const metadata: Metadata = {
     shortcut: '/icon.svg',
   },
   verification: {
-    // Fill in once you create the property in Google Search Console / Bing Webmaster
-    // google: 'paste-google-verification-token-here',
-    // other: { 'msvalidate.01': 'paste-bing-token-here' },
+    google: 'vkR60qm22JtjBdjEMINmNgzfwRm8JyoWpa1DNs4RUyM',
   },
 }
 
