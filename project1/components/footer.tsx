@@ -120,6 +120,7 @@ export function Footer() {
               <ul className="space-y-3">
                 {[
                   { href: "/how-it-works", label: "How it works" },
+                  { href: "/blog", label: "Blog" },
                   { href: "/pricing", label: "Pricing" },
                   { href: "/login", label: "Sign in" },
                   { href: "/signup", label: "Sign up" },

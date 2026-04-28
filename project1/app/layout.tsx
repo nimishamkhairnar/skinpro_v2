@@ -70,7 +70,7 @@ export const metadata: Metadata = {
     locale: 'en_US',
     images: [
       {
-        url: '/logo.png',
+        url: '/api/og',
         width: 1200,
         height: 630,
         alt: 'SkinInsight AI — Free AI-Powered Skin Analysis',
@@ -82,7 +82,7 @@ export const metadata: Metadata = {
     title: 'SkinInsight AI — Free AI Skin Analysis Online',
     description:
       'Scan your face in 10s. AI report on skin type, acne, pigmentation, redness, dark circles + a personalized routine. Free.',
-    images: ['/logo.png'],
+    images: ['/api/og'],
   },
   robots: {
     index: true,
