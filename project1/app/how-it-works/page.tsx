@@ -6,8 +6,16 @@ import { Button } from "@/components/ui/button"
 import { ScanFace, ArrowRight, Sparkles, Shield, Clock, Award } from "lucide-react"
 
 export const metadata = {
-  title: "How it works · SkinInsight AI",
-  description: "Four steps from a quick selfie to a personalised, dermatologist-grade skincare routine.",
+  title: "How AI Skin Analysis Works — From Selfie to Routine in 60s",
+  description:
+    "See how SkinInsight AI turns one selfie into a dermatologist-grade skin report: live face scan, on-device computer vision, multi-angle capture, and a personalized skincare routine — in four simple steps.",
+  alternates: { canonical: "/how-it-works" },
+  openGraph: {
+    title: "How AI Skin Analysis Works — SkinInsight AI",
+    description:
+      "Live face scan, on-device AI, multi-angle capture, personalized routine — see the four steps behind your skin report.",
+    url: "/how-it-works",
+  },
 }
 
 export default function HowItWorksPage() {

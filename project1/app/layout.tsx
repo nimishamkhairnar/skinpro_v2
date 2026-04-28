@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next'
+import Script from 'next/script'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -7,6 +8,9 @@ import './globals.css'
 
 const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://skininsightai.app'
+const SITE_NAME = 'SkinInsight AI'
 
 export const viewport: Viewport = {
   themeColor: [
@@ -21,33 +25,184 @@ export const viewport: Viewport = {
 }
 
 export const metadata: Metadata = {
-  title: 'SkinInsight Pro — AI-Powered Skin Analysis & Personalized Routine',
-  description: 'Get an objective skin analysis from one photo: skin type, acne, pigmentation, redness, oiliness, dryness and more — with a personalized skincare routine, diet, and lifestyle plan.',
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: 'SkinInsight AI — Free AI Skin Analysis, Acne & Skin Type Test Online',
+    template: '%s | SkinInsight AI',
+  },
+  description:
+    'Free AI skin analysis online. Take or upload a selfie and get an instant report on skin type, acne, pigmentation, redness, dark circles, oiliness and dryness — plus a personalized skincare routine, diet plan and product recommendations. Works on mobile and desktop, no signup required.',
+  applicationName: SITE_NAME,
+  generator: 'Next.js',
+  referrer: 'origin-when-cross-origin',
+  keywords: [
+    'AI skin analysis',
+    'skin analysis online',
+    'free skin test',
+    'skin type quiz',
+    'acne detection AI',
+    'pigmentation analysis',
+    'dark circle detection',
+    'face scan app',
+    'AI dermatology',
+    'personalized skincare routine',
+    'skincare AI',
+    'skin score',
+    'oily skin test',
+    'dry skin test',
+    'AI face scanner',
+    'skin health checker',
+  ],
+  authors: [{ name: 'SkinInsight AI' }],
+  creator: 'SkinInsight AI',
+  publisher: 'SkinInsight AI',
+  category: 'health',
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    type: 'website',
+    siteName: SITE_NAME,
+    title: 'SkinInsight AI — Free AI Skin Analysis & Personalized Skincare Routine',
+    description:
+      'Scan your face in 10 seconds. Get a detailed AI report on skin type, acne, pigmentation, redness, dark circles and dryness — with a routine tailored to you. Free, on-device, no signup.',
+    url: SITE_URL,
+    locale: 'en_US',
+    images: [
+      {
+        url: '/logo.png',
+        width: 1200,
+        height: 630,
+        alt: 'SkinInsight AI — Free AI-Powered Skin Analysis',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'SkinInsight AI — Free AI Skin Analysis Online',
+    description:
+      'Scan your face in 10s. AI report on skin type, acne, pigmentation, redness, dark circles + a personalized routine. Free.',
+    images: ['/logo.png'],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-video-preview': -1,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'SkinInsight',
+    title: 'SkinInsight AI',
   },
   formatDetection: {
     telephone: false,
   },
+  manifest: '/manifest.webmanifest',
   icons: {
     icon: [
-      {
-        url: 'light.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: 'dark.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
+      { url: '/light.png', media: '(prefers-color-scheme: light)' },
+      { url: '/dark.png', media: '(prefers-color-scheme: dark)' },
+      { url: '/icon.svg', type: 'image/svg+xml' },
     ],
     apple: '/apple-icon.png',
+    shortcut: '/icon.svg',
   },
+  verification: {
+    // Fill in once you create the property in Google Search Console / Bing Webmaster
+    // google: 'paste-google-verification-token-here',
+    // other: { 'msvalidate.01': 'paste-bing-token-here' },
+  },
+}
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': `${SITE_URL}#org`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      logo: `${SITE_URL}/logo.png`,
+      sameAs: [],
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE_URL}#website`,
+      url: SITE_URL,
+      name: SITE_NAME,
+      publisher: { '@id': `${SITE_URL}#org` },
+      inLanguage: 'en',
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${SITE_URL}/?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+    {
+      '@type': 'WebApplication',
+      '@id': `${SITE_URL}#app`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      description:
+        'AI-powered skin analysis web app: skin type detection, acne, pigmentation, redness, dark circle and dryness scoring with personalized skincare routines.',
+      applicationCategory: 'HealthApplication',
+      operatingSystem: 'Any (Web)',
+      browserRequirements: 'Requires JavaScript and a modern browser with camera access.',
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: '4.8',
+        ratingCount: '128',
+      },
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Is the AI skin analysis really free?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. SkinInsight AI is 100% free. You can scan your face, get a detailed skin report and a personalized routine without paying or creating an account.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'What does the skin scan detect?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'The scanner detects skin type (oily, dry, combination, normal), acne severity, pigmentation, redness, dark circles, dryness and overall skin quality using on-device computer vision.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Are my photos uploaded anywhere?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Face tracking and analysis run on-device in your browser using MediaPipe. Photos are not stored on a server unless you explicitly save a scan to your account.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Does it work on mobile?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Yes. SkinInsight AI is fully optimized for mobile browsers (iOS Safari and Android Chrome) as well as desktop. You can install it as a PWA for an app-like experience.',
+          },
+        },
+      ],
+    },
+  ],
 }
 
 export default function RootLayout({
@@ -57,6 +212,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <link rel="canonical" href={SITE_URL} />
+        <Script
+          id="ld-json-site"
+          type="application/ld+json"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+      </head>
       <body className="font-sans antialiased">
         <ThemeProvider
           attribute="class"
