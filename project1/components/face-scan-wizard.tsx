@@ -900,15 +900,16 @@ export function FaceScanWizard() {
                     </div>
                   )}
 
-                  {/* Camera frame — portrait, edge-to-edge on mobile, large on desktop */}
-                  <div className="relative mb-4 -mx-4 sm:mx-auto sm:max-w-xl">
-                    {/* Soft ambient glow behind the frame (desktop only — hidden on edge-to-edge mobile) */}
-                    <div aria-hidden className="pointer-events-none absolute -inset-4 bg-gradient-to-br from-primary/15 via-fuchsia-500/10 to-amber-500/10 blur-2xl rounded-[28px] -z-10 hidden sm:block" />
-                    <div className="relative bg-black overflow-hidden ring-1 ring-white/10 shadow-2xl shadow-black/40 sm:rounded-[24px] aspect-[3/4] sm:aspect-[4/5] max-h-[78vh]">
-                      <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
-                      <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
-                      <canvas ref={captureRef} className="hidden" />
-                      <canvas ref={analyzerRef} className="hidden" />
+                  {/* Camera frame — portrait, edge-to-edge on mobile, centered on desktop */}
+                  <div className="mb-4 sm:flex sm:justify-center">
+                    <div className="relative -mx-4 sm:mx-0 sm:w-full sm:max-w-xl">
+                      {/* Soft ambient glow behind the frame (desktop only — hidden on edge-to-edge mobile) */}
+                      <div aria-hidden className="pointer-events-none absolute -inset-4 bg-gradient-to-br from-primary/15 via-fuchsia-500/10 to-amber-500/10 blur-2xl rounded-[28px] -z-10 hidden sm:block" />
+                      <div className="relative bg-black overflow-hidden ring-1 ring-white/10 shadow-2xl shadow-black/40 sm:rounded-[24px] aspect-[3/4] sm:aspect-[4/5] max-h-[78vh]">
+                        <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" style={{ transform: "scaleX(-1)" }} />
+                        <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+                        <canvas ref={captureRef} className="hidden" />
+                        <canvas ref={analyzerRef} className="hidden" />
 
                     {stream && (() => {
                       // Compute single source of truth for the status
@@ -1019,6 +1020,7 @@ export function FaceScanWizard() {
                         </div>
                       </div>
                     )}
+                      </div>
                     </div>
                   </div>
 
