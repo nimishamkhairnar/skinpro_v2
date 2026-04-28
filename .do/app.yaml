@@ -1,0 +1,60 @@
+name: skin-score
+region: blr
+features:
+  - buildpack-stack=ubuntu-22
+
+services:
+  - name: web
+    # ── Source ───────────────────────────────────────────────────────────────
+    github:
+      repo: kundu404/skinpro_v2
+      branch: main
+      deploy_on_push: true
+    source_dir: project1                  # Next.js app lives here (nested folder)
+
+    # ── Build / run ──────────────────────────────────────────────────────────
+    environment_slug: node-js
+    build_command: npm install --legacy-peer-deps && npm run build
+    run_command: npm start
+    http_port: 3000
+
+    # ── Sizing (fits comfortably in $200 credit; bump to apps-s-1vcpu-1gb if OOM) ──
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    instance_count: 1
+
+    # ── Health check ─────────────────────────────────────────────────────────
+    health_check:
+      http_path: /
+      initial_delay_seconds: 30
+      period_seconds: 30
+
+    # ── Routing ──────────────────────────────────────────────────────────────
+    routes:
+      - path: /
+
+    # ── Env vars (placeholders — fill in real values via `doctl apps update`) ──
+    envs:
+      - key: NODE_ENV
+        scope: RUN_AND_BUILD_TIME
+        value: production
+      - key: NEXT_PUBLIC_SITE_URL
+        scope: RUN_AND_BUILD_TIME
+        value: https://skin-score.app
+      # Add encrypted secrets like this (replace VALUE with real one before applying):
+      # - key: JWT_SECRET
+      #   scope: RUN_TIME
+      #   type: SECRET
+      #   value: "REPLACE_ME"
+      # - key: GOOGLE_CLIENT_ID
+      #   scope: RUN_AND_BUILD_TIME
+      #   type: SECRET
+      #   value: "REPLACE_ME"
+
+# ── Custom domain ──────────────────────────────────────────────────────────────
+domains:
+  - domain: skin-score.app
+    type: PRIMARY
+    zone: skin-score.app
+  - domain: www.skin-score.app
+    type: ALIAS
+    zone: skin-score.app
