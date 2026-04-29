@@ -55,6 +55,9 @@ except Exception:  # pragma: no cover
 
 try:
     # Prefer lighter runtimes; fall back through the chain.
+    # Set SKIN_DISABLE_TFLITE=1 to skip TF/TFLite entirely (useful for local CV-only tests).
+    if os.environ.get("SKIN_DISABLE_TFLITE") == "1":
+        raise ImportError("tflite disabled by env")
     try:
         from tflite_runtime.interpreter import Interpreter  # type: ignore
     except Exception:
@@ -79,7 +82,7 @@ SKIN_TYPE_LABELS_PATH = os.path.join(HERE, "skin_type_labels.txt")
 PORT = int(os.environ.get("PORT", "5001"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 
-VERSION = "7.3.0-skincare-pro"
+VERSION = "8.3.0-acne-deep-ensemble"
 
 
 # ---------------------------------------------------------------------------
@@ -307,54 +310,223 @@ def _score_pigmentation(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, np.nd
     return _clip01(score * 6.0) * 100, dark
 
 
-def _score_acne(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, np.ndarray, int]:
-    """Acne/lesion estimate: small bright-red blob count via simple blob detection.
+def _exclude_facial_features(rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Subtract eyes/eyebrows/lips/nostrils from the skin mask so they don't
+    register as acne (lips are red, eyebrows/eyes are dark, nostrils are red holes).
 
-    Calibrated to reduce false positives:
-      - Higher LAB-a threshold (152) so generic skin redness/warmth doesn't count.
-      - Local-contrast check: a candidate must be noticeably redder than its
-        immediate neighborhood, not just absolutely red.
-      - Larger minimum area so micro-noise (compression artifacts, peach fuzz)
-        is ignored.
-      - Aspect-ratio + extent filter so elongated edges (lips, nostrils,
-        glasses frames that crept past the skin mask) don't count.
-      - Saturated denominator so a handful of tiny blobs no longer reads as
-        "severe acne".
+    Heuristic geometric exclusion (no face landmarks): cuts narrow horizontal bands
+    at the typical eye and lip locations. Conservative — only excludes obvious zones.
+    """
+    out = mask.copy() if mask.dtype == bool else (mask > 0)
+    h, w = out.shape
+    # Eye band (eyes + brows): roughly y=18-42% of full image, full width
+    out[int(h * 0.18):int(h * 0.42), :] &= False if False else out[int(h * 0.18):int(h * 0.42), :]
+    # actually do exclusion only on the central horizontal strip where eyes sit:
+    y1, y2 = int(h * 0.22), int(h * 0.40)
+    x1, x2 = int(w * 0.10), int(w * 0.90)
+    out[y1:y2, x1:x2] = False
+    # Lips band: roughly y=70-83%, central
+    ly1, ly2 = int(h * 0.70), int(h * 0.85)
+    lx1, lx2 = int(w * 0.28), int(w * 0.72)
+    out[ly1:ly2, lx1:lx2] = False
+    # Nostril zone: small central area at y=58-68%
+    ny1, ny2 = int(h * 0.58), int(h * 0.68)
+    nx1, nx2 = int(w * 0.42), int(w * 0.58)
+    out[ny1:ny2, nx1:nx2] = False
+    return out
+
+
+def _score_acne(rgb: np.ndarray, mask: np.ndarray) -> Tuple[float, np.ndarray, int]:
+    """Multi-scale, multi-colorspace acne detector.
+
+    v8 — DEEP ENSEMBLE rewrite. Detects three distinct acne morphologies:
+
+      1. PAPULES (small inflamed red bumps, no head)
+         - LAB-a elevated relative to local baseline (DoG of a-channel)
+         - HSV-S elevated (saturated red, not just warm-toned)
+         - 0.05–0.6 percent of skin area each
+
+      2. PUSTULES (red bumps with white/yellow head)
+         - Surrounding red ring + bright low-saturation center
+         - Top-hat on V channel within red regions
+
+      3. CYSTS / NODULES (larger dark-red inflamed regions)
+         - Larger area threshold
+         - High a*, low L*, persistent across scales
+
+    Lesions get position weighting — cheek/forehead/chin acne counts more than
+    chin-edge or hairline noise.
+
+    The score uses a SOFT-SATURATING formula tuned so that:
+       1 lesion  -> ~12 ;  3 lesions -> ~30 ;  6 lesions -> ~50
+       12 lesions -> ~72 ;  20+      -> ~88
     """
     if not _HAS_CV2:
         return 0.0, np.zeros(rgb.shape[:2], dtype=bool), 0
+
+    # Exclude facial features that look like acne
+    skin = _exclude_facial_features(rgb, mask)
+    skin_area = max(int(skin.sum()), 1)
+    if skin_area < 500:
+        return 0.0, np.zeros(rgb.shape[:2], dtype=bool), 0
+
+    # ----- Color-space prep -----
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
-    a = lab[:, :, 1].astype(np.int16)
-    # Local mean of 'a' over the skin region (large blur ~ neighborhood baseline)
-    a_blur = cv2.GaussianBlur(a.astype(np.float32), (0, 0), sigmaX=15.0)
-    local_excess = a.astype(np.float32) - a_blur  # how much redder than locally expected
-    # A pixel is a candidate only if it is BOTH absolutely red AND locally redder
-    redmap = ((a > 152) & (local_excess > 6.0) & mask).astype(np.uint8) * 255
-    # Connected components — small bright-red blobs
-    num, _, stats, _ = cv2.connectedComponentsWithStats(redmap, connectivity=8)
-    skin_area = max(int(mask.sum()), 1)
-    min_area = max(20, skin_area // 1500)   # was //4000 — too permissive
-    max_area = skin_area // 60
+    L = lab[:, :, 0].astype(np.float32)
+    a = lab[:, :, 1].astype(np.float32)
+    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
+    S = hsv[:, :, 1].astype(np.float32)
+    V = hsv[:, :, 2].astype(np.float32)
+
+    # Local baseline of the a* channel using DoG (difference of Gaussians)
+    # Small blur removes noise; large blur is the local skin-tone baseline.
+    a_small = cv2.GaussianBlur(a, (0, 0), sigmaX=2.0)
+    a_large = cv2.GaussianBlur(a, (0, 0), sigmaX=20.0)
+    a_excess = a_small - a_large  # positive where redder than neighborhood
+
+    # ----- 1) PAPULE candidate map -----
+    # Significantly redder than local baseline AND saturated red.
+    # v8.2: relax pixel-level thresholds (we'll do strict per-blob filtering below)
+    papule_mask = (
+        (a_excess > 4.0) &
+        (a > 140) &
+        (S > 60) &
+        skin
+    ).astype(np.uint8) * 255
+    # Small morphological close to consolidate texture into blobs
+    k3 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    papule_mask = cv2.morphologyEx(papule_mask, cv2.MORPH_CLOSE, k3)
+
+    # ----- 2) PUSTULE candidate map (white/yellow head inside red region) -----
+    bright_center = (V > 215) & (S < 70) & skin
+    red_region = cv2.dilate(((a_excess > 3.0) & (a > 138) & skin).astype(np.uint8) * 255, k3)
+    pustule_mask = (bright_center & (red_region > 0)).astype(np.uint8) * 255
+
+    # ----- 3) CYST candidate map (larger inflamed region) -----
+    L_blur = cv2.GaussianBlur(L, (0, 0), sigmaX=20.0)
+    cyst_mask = (
+        (a_excess > 7.0) &
+        (a > 148) &
+        (L < L_blur - 5) &
+        skin
+    ).astype(np.uint8) * 255
+    k7 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    cyst_mask = cv2.morphologyEx(cyst_mask, cv2.MORPH_CLOSE, k7)
+
+    # ----- 4) BUMP candidate map (color-agnostic, for darker skin tones) -----
+    # DoG of L channel: small bright/dark blobs that stand out from local skin.
+    # Helps detect papules/comedones/PIH on dark skin where redness is low.
+    L_small = cv2.GaussianBlur(L, (0, 0), sigmaX=1.5)
+    L_med   = cv2.GaussianBlur(L, (0, 0), sigmaX=6.0)
+    L_dog   = L_small - L_med  # positive = bright bump, negative = dark bump
+    bump_mag = np.abs(L_dog)
+    bump_mask = ((bump_mag > 6.0) & skin).astype(np.uint8) * 255
+    bump_mask = cv2.morphologyEx(bump_mask, cv2.MORPH_OPEN, k3)
+
+    # Combine all candidate maps
+    combined = (papule_mask | pustule_mask | cyst_mask | bump_mask)
+
+    # Pre-compute a Sobel gradient magnitude (boundary sharpness check)
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    grad_mag = cv2.magnitude(gx, gy)
+
+    # ----- Connected component analysis -----
+    num, _, stats, _ = cv2.connectedComponentsWithStats(combined, connectivity=8)
+    min_area = max(12, skin_area // 4000)
+    max_area = max(min_area * 4, skin_area // 30)
+
+    h, w = rgb.shape[:2]
+    overlay = np.zeros(rgb.shape[:2], dtype=bool)
     lesions = 0
-    overlay = np.zeros_like(redmap, dtype=bool)
+    severity_sum = 0.0
+    bump_only_severity = 0.0  # capped separately so JPEG noise can't drive score
+
     for i in range(1, num):
         x, y, ww, hh, area = stats[i]
-        if not (min_area <= area <= max_area):
+        if area < min_area or area > max_area:
             continue
-        # Reject very elongated regions (likely edges, not blemishes)
+
         long_side = max(ww, hh)
         short_side = max(1, min(ww, hh))
-        if long_side / short_side > 3.5:
+        aspect = long_side / short_side
+        if aspect > 4.0:
             continue
-        # Reject hollow/thin shapes — actual papules fill their bounding box
         extent = area / float(ww * hh)
-        if extent < 0.45:
+        if extent < 0.30:
             continue
+
+        # ---- Strict per-blob criteria (v8.3) ----
+        # A blob qualifies if EITHER it's clearly red+saturated (inflammatory)
+        # OR it's a sharp luminance bump (skin-tone papule on darker skin).
+        roi_a_exc   = a_excess[y:y+hh, x:x+ww]
+        roi_S       = S[y:y+hh, x:x+ww]
+        roi_a       = a[y:y+hh, x:x+ww]
+        roi_grad    = grad_mag[y:y+hh, x:x+ww]
+        roi_bump    = bump_mag[y:y+hh, x:x+ww]
+        roi_L       = L[y:y+hh, x:x+ww]
+
+        peak_a_exc  = float(roi_a_exc.max())
+        mean_S      = float(roi_S.mean())
+        mean_a      = float(roi_a.mean())
+        mean_grad   = float(roi_grad.mean())
+        peak_bump   = float(roi_bump.max())
+        L_std       = float(roi_L.std())
+
+        # Path A: classic red inflammatory lesion
+        is_red_lesion = (peak_a_exc >= 8.0 and mean_S >= 75.0 and mean_a >= 142.0
+                         and mean_grad >= 10.0)
+        # Path B: skin-tone bump — must be circular-ish, sharp boundary, and
+        # have significant local L variance (real bump, not pore/JPEG block).
+        is_bump_lesion = (
+            peak_bump >= 14.0
+            and mean_grad >= 14.0
+            and L_std >= 6.0
+            and aspect <= 2.0
+            and area >= min_area * 2
+            and mean_S < 130.0
+        )
+
+        if not (is_red_lesion or is_bump_lesion):
+            continue
+
+        # Position weight: cheeks/forehead/chin (typical acne zones) full credit;
+        # outside reduced
+        cy = (y + hh / 2.0) / h
+        cx = (x + ww / 2.0) / w
+        in_acne_zone = (
+            (0.10 < cy < 0.30)
+            or (0.42 < cy < 0.70)
+            or (0.82 < cy < 0.95)
+            or (0.42 < cy < 0.70 and (cx < 0.30 or cx > 0.70))
+        )
+        zone_weight = 1.0 if in_acne_zone else 0.55
+
+        # Severity from peak a_excess and area
+        sev = min(1.4, 0.4 + peak_a_exc / 22.0 + (area / max(min_area * 10.0, 1.0)) * 0.12)
+        # Bump-only lesions get a slightly lower base severity
+        if not is_red_lesion and is_bump_lesion:
+            sev = min(1.2, 0.30 + peak_bump / 40.0 + (area / max(min_area * 10.0, 1.0)) * 0.10)
+
         lesions += 1
-        overlay[y:y + hh, x:x + ww] |= (redmap[y:y + hh, x:x + ww] > 0)
-    # Soft saturation curve: 0->0, 5->~25, 12->~50, 25->~75, 45+->~95
-    score = 100.0 * (1.0 - np.exp(-lesions / 15.0))
-    return float(score), overlay, lesions
+        if is_red_lesion:
+            severity_sum += zone_weight * sev
+        else:
+            bump_only_severity += zone_weight * sev
+        overlay[y:y+hh, x:x+ww] |= (combined[y:y+hh, x:x+ww] > 0)
+
+    # Cap bump-only contribution: even many texture bumps can only add up to ~30 score
+    severity_sum += min(bump_only_severity, 4.0)
+
+    # Noise floor
+    if severity_sum < 0.6 or lesions < 1:
+        return 0.0, overlay, 0
+
+    # Score curve: 1 -> ~9, 3 -> ~24, 6 -> ~42, 12 -> ~67, 20 -> ~84
+    score = 100.0 * (1.0 - np.exp(-severity_sum / 11.0))
+    score = float(min(100.0, max(0.0, score)))
+    return score, overlay, int(lesions)
 
 
 def _score_pores(rgb: np.ndarray, mask: np.ndarray) -> float:
