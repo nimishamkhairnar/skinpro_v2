@@ -1403,14 +1403,225 @@ def _detect_intent(message: str) -> Tuple[str, List[str]]:
     return "general", []
 
 
-def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -> str:
+# --- Concern deep-dive variants (rotated/staged so repeat questions don't repeat text) ---
+_CONCERN_DEEP: Dict[str, List[str]] = {
+    "acne": [
+        "**Week-by-week acne plan:**\n\n"
+        "- **Week 1–2**: gentle cleanser AM/PM + niacinamide 5% + light moisturizer + SPF 50. No actives yet — calm the skin first.\n"
+        "- **Week 3–4**: add salicylic acid 2% (3 nights/week). Expect mild purging — that's normal.\n"
+        "- **Week 5–8**: add adapalene 0.1% gel (start 2x/week, build to nightly). Buffer with moisturizer if irritated.\n"
+        "- **Week 9–12**: assess. Cysts not gone? See a derm for spironolactone / oral isotretinoin.",
+        "**Top 5 acne mistakes I see all the time:**\n\n"
+        "1. Stacking too many actives in week 1 → barrier damage → more breakouts.\n"
+        "2. Skipping moisturizer because skin is oily → rebound oil + flaky patches.\n"
+        "3. Using benzoyl peroxide AND retinol the same night → both deactivate, plus extreme dryness.\n"
+        "4. Picking / squeezing → 6–12 months of post-inflammatory marks.\n"
+        "5. Quitting at week 3 because of purging — real results show at week 8–12.",
+        "**Diet & lifestyle for acne (research-backed):**\n\n"
+        "- **High-glycemic foods** (white bread, sugary drinks, sweets) raise insulin → more sebum. Cut to 1 serving/day.\n"
+        "- **Skim milk** has the strongest dairy-acne link. Try removing it for 6 weeks.\n"
+        "- **Whey protein** spikes IGF-1 → more breakouts in many people. Switch to plant protein.\n"
+        "- **Stress + sleep**: cortisol drives inflammation. 7+ hours sleep alone reduces acne in studies.\n"
+        "- **Pillowcase**: change 2x/week. Phone screen: wipe daily.",
+    ],
+    "pigmentation": [
+        "**Layered pigmentation protocol** (results in 8–16 weeks):\n\n"
+        "- **AM**: vitamin C 10–15% → moisturizer → SPF 50 (reapply every 2 hours outdoors). SPF is 70% of the result.\n"
+        "- **PM**: alpha arbutin 2% or tranexamic acid 3% → niacinamide 5% → moisturizer.\n"
+        "- **3 nights/week**: swap PM treatment for retinol 0.3–0.5% or azelaic acid 10%.\n"
+        "- **Avoid**: any active that triggers redness — inflammation makes pigmentation worse.",
+        "**Why your pigmentation isn't fading** (common reasons):\n\n"
+        "- Skipping SPF on cloudy days — UVA penetrates clouds and glass.\n"
+        "- Using vitamin C that's oxidized (orange tint = throw out).\n"
+        "- Picking or scrubbing — every micro-inflammation adds 3–6 months.\n"
+        "- Hormonal melasma (jaw/cheeks pattern) needs prescription tranexamic acid — OTC alone won't cut it.",
+        "**Pigmentation deep-dive — types matter:**\n\n"
+        "- **PIH** (post-acne marks): brown-pink flat spots → fade in 3–12 months with SPF + vitamin C + retinoids.\n"
+        "- **Sun spots**: stubborn, focal — vitamin C + AHA peels at home, in-clinic Q-switched laser if budget allows.\n"
+        "- **Melasma** (symmetric cheek patches, hormonal): triple-cream Rx (hydroquinone + tretinoin + steroid) under derm care, plus mineral SPF.",
+    ],
+    "redness": [
+        "**Barrier-repair plan** (4-week reset):\n\n"
+        "- Drop ALL actives for 2 weeks (no acids, no retinol, no vitamin C).\n"
+        "- Switch to a cream cleanser (CeraVe Hydrating, Cetaphil Gentle).\n"
+        "- AM: snail mucin or panthenol serum → ceramide moisturizer → mineral SPF.\n"
+        "- PM: same, plus a Centella (cica) cream as the last step.\n"
+        "- Week 3: reintroduce one mild active (azelaic acid 10%) at 2x/week.",
+        "**Triggers to track for a week** (note them in your phone):\n\n"
+        "- Spicy food, alcohol (especially wine), hot drinks, hot showers.\n"
+        "- Sun exposure, wind, sudden temperature changes.\n"
+        "- Stress and emotional flushing.\n"
+        "- Patterns over 2 weeks point to rosacea vs simple barrier damage. Persistent + visible vessels = see a derm.",
+    ],
+    "oiliness": [
+        "**Anti-rebound-oil routine** (counterintuitive but works):\n\n"
+        "- Cleanse only 2x/day with a gentle gel cleanser. Over-cleansing strips → more oil.\n"
+        "- AM: niacinamide 10% → lightweight gel moisturizer → SPF 50 (gel/fluid texture).\n"
+        "- PM: salicylic acid 2% (3 nights/week) → niacinamide → gel moisturizer.\n"
+        "- Clay mask 1x/week (kaolin or bentonite, 10 min, never overnight).",
+        "**Why mattifying products often backfire:**\n\n"
+        "- Silicone primers trap dead skin → clogged pores by week 4.\n"
+        "- Alcohol toners give 30 min of matte → 4 hours of rebound oil.\n"
+        "- Skipping moisturizer → skin overproduces sebum to compensate.\n"
+        "- Real fix: hydrate well, regulate sebum chemically (niacinamide, BHA), don't fight it physically.",
+    ],
+    "dryness": [
+        "**Dryness recovery (3-step layering on damp skin):**\n\n"
+        "- 1) Hyaluronic acid serum on **damp** skin (key — dry skin pulls moisture out).\n"
+        "- 2) Ceramide + cholesterol moisturizer immediately on top.\n"
+        "- 3) Occlusive (squalane oil or Vaseline thin layer) at night to seal.\n"
+        "- Drop all acids and retinol for 2 weeks. Switch to a cream cleanser.",
+        "**Quick dryness checklist:**\n\n"
+        "- Lukewarm water only (hot strips lipids).\n"
+        "- Humidifier in bedroom (40–50% humidity target).\n"
+        "- Cleanser pH < 5.5 (most foaming cleansers are 7–9 = damaging).\n"
+        "- Sheet mask or slugging 2x/week.\n"
+        "- 2.5 L water + omega-3 supplement helps from inside.",
+    ],
+    "pores": [
+        "**Pore-minimizing protocol** (visual reduction in 6–8 weeks):\n\n"
+        "- AM: niacinamide 10% → light moisturizer → SPF.\n"
+        "- PM: salicylic acid 2% (alternate nights) with retinol 0.3% (other nights).\n"
+        "- Weekly: clay mask 1x + AHA peel 1x. Never both same day.\n"
+        "- Reality check: pores cannot 'close' permanently — but consistent BHA + retinol shrinks visible appearance significantly.",
+    ],
+    "wrinkles": [
+        "**Anti-aging stack that actually works** (gold-standard):\n\n"
+        "- AM: vitamin C 15% → peptide serum → moisturizer → SPF 50.\n"
+        "- PM: retinal 0.05–0.1% (or retinol 0.5–1%) → ceramide moisturizer.\n"
+        "- 2x/week: bakuchiol or peptide-rich treatment for added support.\n"
+        "- Result timeline: fine lines softer in 12 weeks, deeper lines need 6+ months or in-clinic (microneedling, lasers).",
+    ],
+    "dullness": [
+        "**Glow-up plan in 4 weeks:**\n\n"
+        "- AM: vitamin C → moisturizer → SPF (vitamin C is the brightening MVP).\n"
+        "- PM: lactic acid 5–10% (2x/week) → niacinamide → moisturizer.\n"
+        "- Other PM nights: hyaluronic + ceramides for hydration.\n"
+        "- Weekly: enzyme exfoliant or a glow mask.\n"
+        "- 8 hr sleep + 2.5 L water do more than any product for instant glow.",
+    ],
+    "dark_circles": [
+        "**Under-eye plan by cause:**\n\n"
+        "- **Vascular** (blue/purple tint): caffeine 5% eye cream AM + cold compress.\n"
+        "- **Pigmented** (brown): vitamin C eye cream + SPF on under-eye + alpha arbutin.\n"
+        "- **Hollow/structural**: peptides + retinol-eye-cream (gentle) at night; in-clinic fillers if hereditary.\n"
+        "- Sleep, hydration and iron levels matter more than 90% of eye creams.",
+    ],
+    "blackheads": [
+        "**Blackhead protocol** (T-zone focus):\n\n"
+        "- 3 nights/week: salicylic acid 2% on T-zone after cleansing.\n"
+        "- 2 nights/week: adapalene 0.1% (full face) — shrinks pore lining.\n"
+        "- 1x/week: clay mask on nose/forehead for 10 min.\n"
+        "- Never use pore strips — they tear the pore wall and make it worse over time.\n"
+        "- Visible reduction at week 6–8.",
+    ],
+}
+
+# Vague follow-up phrases — when seen, we route to the *last topic* with a fresh angle
+_FOLLOWUP_HINTS = (
+    "more", "tell me more", "go on", "continue", "and", "what else", "anything else",
+    "deeper", "explain", "why", "how come", "elaborate", "details",
+    "next", "then what", "what now",
+    "give me steps", "step by step", "plan", "show me",
+    "products", "recommend", "buy", "shopping",
+    "?",
+)
+
+# Generic re-engagement prompts (rotated so we don't say "What would you like to focus on" every time)
+_REENGAGE_PROMPTS = [
+    "What would you like to dig into next — a specific concern, ingredient, routine, or products?",
+    "Want me to go deeper on one concern, or build a routine around your top issue?",
+    "Pick a direction: a focused 4-week plan, an ingredient explained, or product picks under ₹700?",
+    "I can do: morning + night routine, a single concern deep-dive, ingredient explainer, or shopping list. Which?",
+    "Tell me what's bugging you most today and I'll get specific.",
+]
+
+
+def _last_topic(history: List[Dict[str, str]]) -> Tuple[str, str]:
+    """Walk back through history; return (intent, key) of the most recent
+    concern/ingredient discussed. Returns ('', '') if none found."""
+    for msg in reversed(history or []):
+        text = (msg.get("text") or msg.get("content") or "").lower()
+        if not text:
+            continue
+        # Concern check (longest first so 'dark circle' beats 'circle')
+        for c in ("dark_circles", "blackheads", "pigmentation", "dryness", "oiliness",
+                  "redness", "wrinkles", "dullness", "acne", "pores", "hydration", "evenness"):
+            if c.replace("_", " ") in text or c in text:
+                return ("concern", c)
+        for ing in ("retinol", "vitamin c", "niacinamide", "salicylic", "hyaluronic",
+                    "benzoyl", "azelaic", "ceramide", "spf", "tretinoin", "aha", "bha"):
+            if ing in text:
+                return ("ingredient", ing)
+        if any(w in text for w in ("routine", "morning", "night", "schedule")):
+            return ("routine", "")
+        if any(w in text for w in ("product", "recommend", "buy", "shopping")):
+            return ("products", "")
+    return ("", "")
+
+
+def _is_followup(message: str) -> bool:
+    m = message.lower().strip()
+    if len(m) <= 4:
+        return True  # "ok?", "yes", "more"
+    return any(h in m for h in _FOLLOWUP_HINTS)
+
+
+def _summary_recently_shown(history: List[Dict[str, str]]) -> bool:
+    """Don't repeat the scan summary if we already showed it in the last 3 assistant turns."""
+    seen = 0
+    for msg in reversed(history or []):
+        if msg.get("role") != "assistant":
+            continue
+        seen += 1
+        if seen > 3:
+            break
+        text = msg.get("text") or msg.get("content") or ""
+        if "From your latest scan" in text:
+            return True
+    return False
+
+
+def _count_topic_in_history(history: List[Dict[str, str]], key: str) -> int:
+    """How many times this topic key was mentioned in prior turns (caller's user messages
+    + assistant replies). Used to pick a fresh deep-dive variant."""
+    if not key:
+        return 0
+    needle = key.replace("_", " ")
+    return sum(1 for msg in (history or [])
+               if needle in (msg.get("text") or msg.get("content") or "").lower())
+
+
+def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None,
+                           history: List[Dict[str, str]] | None = None) -> str:
+    history = history or []
     intent, hits = _detect_intent(message)
     summary = _scan_summary(last_analysis)
+    summary_shown = _summary_recently_shown(history)
+    show_summary = bool(summary) and not summary_shown
+
+    # ---- Re-route vague follow-ups to last topic ----
+    if intent == "general" and _is_followup(message) and history:
+        last_intent, last_key = _last_topic(history)
+        if last_intent == "concern" and last_key:
+            intent, hits = "concern", [last_key]
+        elif last_intent == "ingredient" and last_key:
+            intent, hits = "ingredient", [last_key]
+        elif last_intent == "routine":
+            intent = "routine"
+        elif last_intent == "products":
+            intent = "products"
+
+    # Pick a re-engagement line that varies with conversation length so we don't repeat it
+    reengage = _REENGAGE_PROMPTS[len(history) % len(_REENGAGE_PROMPTS)]
+
     parts: List[str] = []
 
     if intent == "greeting":
-        if summary:
-            return summary + "\n\nWhat would you like to focus on — a specific concern, an ingredient explained, your routine, or product picks?"
+        if show_summary:
+            return summary + "\n\n" + reengage
+        if summary_shown:
+            return reengage
         return "Hello! I'm your AI skincare assistant. Run a face scan first and I'll tailor everything to your skin. Or ask me about any concern, ingredient, or routine."
 
     if intent == "thanks":
@@ -1424,7 +1635,7 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
         st = (last_analysis or {}).get("skin_type", {}).get("label", "Normal")
         concerns = (last_analysis or {}).get("concerns", {})
         top = sorted([(k, v) for k, v in concerns.items() if k not in ("hydration", "evenness")], key=lambda x: -x[1])[:2]
-        if summary:
+        if show_summary:
             parts.append(summary + "\n\n")
         parts.append(f"Routine for **{st}** skin")
         if top:
@@ -1451,7 +1662,7 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
         top = sorted([(k, v) for k, v in concerns.items() if k not in ("hydration", "evenness")],
                      key=lambda x: -x[1])[:3]
         if top:
-            if summary:
+            if show_summary:
                 parts.append(summary + "\n\n")
             parts.append("Based on your scan, prioritize products with these key ingredients:\n\n")
             for k, v in top:
@@ -1487,18 +1698,29 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
     if intent == "concern":
         concern = hits[0]
         kb = _CONCERN_KB[concern]
-        score_note = ""
-        if last_analysis and concern in last_analysis.get("concerns", {}):
-            score_note = f" Your last scan rated this concern at **{last_analysis['concerns'][concern]:.0f}/100**."
-        elif summary:
-            score_note = " " + summary
-        return (
-            f"**{concern.replace('_', ' ').capitalize()}** — what we know:{score_note}\n\n"
-            f"**Likely causes**: {kb['causes']}.\n\n"
-            f"**What helps**: look for {', '.join(kb['ingredients'])}.\n\n"
-            f"**Avoid**: {kb['avoid']}.\n\n"
-            f"**When to see a dermatologist**: {kb['see_doc']}."
-        )
+        # How many times has this concern come up already? Pick a fresh angle.
+        repeats = _count_topic_in_history(history, concern)
+        deep = _CONCERN_DEEP.get(concern, [])
+
+        # First mention → overview. Repeat → rotate through deep-dive variants.
+        if repeats == 0 or not deep:
+            score_note = ""
+            if last_analysis and concern in last_analysis.get("concerns", {}):
+                score_note = f" Your last scan rated this concern at **{last_analysis['concerns'][concern]:.0f}/100**."
+            elif show_summary:
+                score_note = " " + summary
+            base = (
+                f"**{concern.replace('_', ' ').capitalize()}** — what we know:{score_note}\n\n"
+                f"**Likely causes**: {kb['causes']}.\n\n"
+                f"**What helps**: look for {', '.join(kb['ingredients'])}.\n\n"
+                f"**Avoid**: {kb['avoid']}.\n\n"
+                f"**When to see a dermatologist**: {kb['see_doc']}.\n\n"
+                f"_Ask me for a step-by-step plan, common mistakes, or product picks for this._"
+            )
+            return base
+        # Pick the next variant we haven't shown
+        idx = (repeats - 1) % len(deep)
+        return deep[idx] + "\n\n_Want product picks or to compare with another concern?_"
 
     if intent == "lifestyle":
         return ("Lifestyle moves that genuinely help skin:\n\n"
@@ -1510,8 +1732,8 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None) -
 
     fallback = ("I can help with: a specific concern (acne, pigmentation, redness, dryness, oiliness, pores, "
                 "wrinkles, dullness, dark circles, blackheads), an ingredient question (retinol, vitamin C, niacinamide…), "
-                "your routine, or product recommendations. What would you like to dig into?")
-    if summary:
+                "your routine, or product recommendations. " + reengage)
+    if show_summary:
         return summary + "\n\n" + fallback
     return fallback
 
@@ -1535,10 +1757,20 @@ def chat():
         body = request.get_json(silent=True) or {}
         message = (body.get("message") or "").strip()
         last_analysis = body.get("last_analysis") or None
+        history = body.get("history") or []
+        # sanitize: keep only role+text, cap at last 10 turns
+        clean_history: List[Dict[str, str]] = []
+        for m in (history if isinstance(history, list) else [])[-10:]:
+            if not isinstance(m, dict):
+                continue
+            role = str(m.get("role", "")).lower()
+            text = str(m.get("text") or m.get("content") or "")[:2000]
+            if role in ("user", "assistant") and text:
+                clean_history.append({"role": role, "text": text})
         stream = bool(body.get("stream", True))
         if not message:
             return jsonify({"success": False, "error": "empty message"}), 400
-        reply = _generate_doctor_reply(message, last_analysis)
+        reply = _generate_doctor_reply(message, last_analysis, clean_history)
         if not stream:
             return jsonify({"success": True, "reply": reply})
         from flask import Response

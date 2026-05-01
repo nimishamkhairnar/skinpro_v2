@@ -202,6 +202,8 @@ export function AiDoctorChat() {
     setStreaming(true)
 
     try {
+      // Send the last 8 turns (excluding the empty assistant placeholder we just pushed)
+      const history = messages.slice(-8).map((m) => ({ role: m.role, text: m.text })).filter((m) => m.text)
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -215,6 +217,7 @@ export function AiDoctorChat() {
                 skin_age: lastAnalysis.skinAge,
               }
             : null,
+          history,
           stream: true,
         }),
       })
@@ -276,12 +279,48 @@ export function AiDoctorChat() {
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant" && m.text)
   const followUps = useMemo(() => {
     if (!lastAssistant || streaming) return []
-    return [
-      { icon: "📋", text: "Give me steps" },
-      { icon: "🛍️", text: "Suggest products" },
-      { icon: "❓", text: "Why?" },
+    // Detect the last topic from the most recent assistant + user messages so chips
+    // pull the conversation forward instead of repeating the same generic three.
+    const TOPIC_KEYS = [
+      "dark circles", "blackheads", "pigmentation", "dryness", "oiliness",
+      "redness", "wrinkles", "dullness", "acne", "pores",
     ]
-  }, [lastAssistant, streaming])
+    const recent = messages.slice(-4).map((m) => m.text.toLowerCase()).join(" ")
+    const topic = TOPIC_KEYS.find((t) => recent.includes(t))
+    // Rotate variants based on assistant turn count so chips don't repeat verbatim
+    const turn = messages.filter((m) => m.role === "assistant" && m.text).length
+    const variants: { icon: string; text: string }[][] = topic
+      ? [
+          [
+            { icon: "📋", text: `Give me a step-by-step plan for ${topic}` },
+            { icon: "⚠️", text: `Common mistakes with ${topic}` },
+            { icon: "🛍️", text: `Best products for ${topic}` },
+          ],
+          [
+            { icon: "🍎", text: `Diet & lifestyle for ${topic}` },
+            { icon: "🧪", text: `Best ingredients for ${topic}` },
+            { icon: "⏱️", text: `How long until ${topic} improves?` },
+          ],
+          [
+            { icon: "🔬", text: `Why is ${topic} happening?` },
+            { icon: "🛍️", text: "Recommend products" },
+            { icon: "✨", text: "Build me a full routine" },
+          ],
+        ]
+      : [
+          [
+            { icon: "✨", text: "Build me a routine" },
+            { icon: "🧴", text: "What's my biggest concern?" },
+            { icon: "🛍️", text: "Recommend products" },
+          ],
+          [
+            { icon: "🌞", text: "Best SPF for me?" },
+            { icon: "🔬", text: "Explain retinol" },
+            { icon: "🍎", text: "Lifestyle tips for skin" },
+          ],
+        ]
+    return variants[turn % variants.length]
+  }, [lastAssistant, streaming, messages])
 
   return (
     <>
