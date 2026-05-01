@@ -1398,8 +1398,28 @@ def _detect_intent(message: str) -> Tuple[str, List[str]]:
         return "greeting", []
     if any(w in m for w in ["thanks", "thank you", "thx"]):
         return "thanks", []
-    if any(w in m for w in ["water", "diet", "food", "sleep", "stress"]):
-        return "lifestyle", []
+    # Lifestyle topics — detect which one (food/sleep/water/stress/exercise/general)
+    food_kw = ("eat", "food", "diet", "meal", "breakfast", "lunch", "dinner", "snack",
+               "nutrition", "vegetable", "fruit", "dairy", "milk", "sugar", "carb",
+               "protein", "supplement", "vitamin pill", "fish oil", "omega",
+               "vegan", "vegetarian", "fasting", "junk")
+    sleep_kw = ("sleep", "insomnia", "rest", "tired", "fatigue", "nap", "bedtime",
+                "pillow", "pillowcase")
+    water_kw = ("water", "hydrate", "hydration drink", "drinking", "thirsty", "dehydrated")
+    stress_kw = ("stress", "anxious", "anxiety", "cortisol", "tension", "burnout",
+                 "meditation", "breathe", "breathing")
+    exercise_kw = ("exercise", "workout", "gym", "yoga", "running", "sweat",
+                   "cardio", "walk")
+    if any(w in m for w in food_kw):
+        return "lifestyle", ["food"]
+    if any(w in m for w in sleep_kw):
+        return "lifestyle", ["sleep"]
+    if any(w in m for w in water_kw):
+        return "lifestyle", ["water"]
+    if any(w in m for w in stress_kw):
+        return "lifestyle", ["stress"]
+    if any(w in m for w in exercise_kw):
+        return "lifestyle", ["exercise"]
     return "general", []
 
 
@@ -1535,6 +1555,106 @@ _REENGAGE_PROMPTS = [
     "I can do: morning + night routine, a single concern deep-dive, ingredient explainer, or shopping list. Which?",
     "Tell me what's bugging you most today and I'll get specific.",
 ]
+
+# Rotated fallback intros (used when we couldn't classify — never repeat verbatim)
+_FALLBACK_VARIANTS = [
+    "I'm not 100% sure what you're after — could you be a bit more specific?",
+    "Hmm, I want to make sure I answer the right thing.",
+    "Quick clarification so I can actually help —",
+    "I can go in a few directions here.",
+    "Got it — let's narrow this down.",
+]
+
+# Lifestyle deep-dive variants — rotated by topic and repeat count
+_LIFESTYLE_DEEP: Dict[str, List[str]] = {
+    "food": [
+        "**What to eat for clearer, glowing skin:**\n\n"
+        "- **Omega-3 every day**: walnuts, flax/chia seeds, salmon, sardines — reduces inflammation and acne.\n"
+        "- **Antioxidants**: berries, pomegranate, dark leafy greens, green tea, dark chocolate (>70%).\n"
+        "- **Protein**: eggs, lentils, paneer, tofu, chicken — collagen needs amino acids to rebuild.\n"
+        "- **Healthy fats**: avocado, olive oil, nuts — keep the lipid barrier strong.\n"
+        "- **Water-rich foods**: cucumber, watermelon, oranges, tomatoes — top up hydration.\n\n"
+        "**Limit (especially if acne-prone)**:\n"
+        "- High-glycemic carbs (white bread, sugary drinks, sweets) — spike insulin → more sebum.\n"
+        "- Skim milk and whey protein — strongest dairy-acne link in studies.\n"
+        "- Deep-fried / heavily processed food — drives inflammation.",
+        "**A simple skin-friendly day on a plate:**\n\n"
+        "- **Breakfast**: oats with chia + berries + walnuts, or 2 eggs with spinach + 1 fruit.\n"
+        "- **Lunch**: dal/lentils + brown rice or roti + a big salad + curd (if you tolerate it) + 1 tsp ghee.\n"
+        "- **Snack**: handful of almonds + green tea, or fruit + peanut butter.\n"
+        "- **Dinner**: grilled fish/chicken/tofu + roasted veggies + quinoa or sweet potato.\n"
+        "- **Hydration**: 2.5–3 L water + 1 cup green tea + lemon water in AM.\n\n"
+        "Repeat 80% of the time — perfection is the enemy of consistency.",
+        "**Skin-killer foods to cut first** (you'll see a difference in 4–6 weeks):\n\n"
+        "1. **Sugary drinks** (soda, packaged juice, sweet coffee) — biggest insulin spike.\n"
+        "2. **Skim milk + whey protein** — IGF-1 spike → acne in many adults.\n"
+        "3. **Refined carbs** (white bread, maida, instant noodles) — same insulin problem.\n"
+        "4. **Deep-fried snacks** — oxidized oils accelerate skin aging.\n"
+        "5. **Excess alcohol** — dehydrates, dilates blood vessels (more redness), depletes B vitamins.\n\n"
+        "Cut these one at a time so you can tell which one was triggering you.",
+    ],
+    "sleep": [
+        "**Why sleep is the cheapest skin treatment:**\n\n"
+        "- Growth hormone peaks during deep sleep — collagen rebuild happens here.\n"
+        "- Cortisol drops → less oil, less inflammation, fewer breakouts.\n"
+        "- Lymphatic drainage reduces puffiness and dark circles.\n"
+        "- Skin's water loss is highest at night → moisturize before bed.\n\n"
+        "**Aim**: 7–9 hours, same wake-up time daily (consistency > duration).\n"
+        "**Pro tips**: silk pillowcase, sleep on your back, change pillowcase 2x/week, no screens 30 min before bed.",
+        "**Fix sleep in 7 days:**\n\n"
+        "- Same wake-up time every day (yes, weekends too) — anchors your circadian rhythm.\n"
+        "- 10 min sunlight in the morning — sets melatonin to release ~14 hrs later.\n"
+        "- Caffeine cutoff at 2 PM (half-life is 6 hours).\n"
+        "- Cool bedroom (18–20°C), pitch dark.\n"
+        "- 0.3–1 mg melatonin only if you really can't fall asleep — not a long-term fix.",
+    ],
+    "water": [
+        "**Hydration done right:**\n\n"
+        "- Target: ~35 ml per kg body weight per day (so 60 kg → ~2.1 L).\n"
+        "- Add 500 ml extra if you sweat / exercise / live in dry climate.\n"
+        "- Drinking water alone won't 'hydrate' your skin if your barrier is broken — pair with a moisturizer that has hyaluronic acid + ceramides.\n"
+        "- Coconut water, cucumber, watermelon, oranges count too.\n"
+        "- Sign you're under-hydrated: dark yellow urine, headache by 4 PM, dry lips.",
+        "**Easy hydration habits that stick:**\n\n"
+        "- 500 ml water within 30 min of waking up (kickstarts everything).\n"
+        "- 1 glass before every meal.\n"
+        "- Keep a 1 L bottle on your desk — finish it twice.\n"
+        "- Replace one coffee/tea with herbal/green tea.\n"
+        "- Eat a fruit or salad with 2 meals — 20% of daily water comes from food.",
+    ],
+    "stress": [
+        "**Stress wrecks skin via cortisol — here's how to fight back:**\n\n"
+        "- **5 min box breathing** (4-4-4-4) twice a day drops cortisol fast.\n"
+        "- 20-min walks outside — sunlight + movement beat indoor exercise for stress.\n"
+        "- Journal 3 lines before bed — clears mental loops that disrupt sleep.\n"
+        "- Limit doomscrolling — social media is a hidden cortisol driver.\n"
+        "- Magnesium glycinate 200–400 mg at night helps if you're tense.\n\n"
+        "Visible results on skin (less inflammation, fewer breakouts) usually show in 3–4 weeks.",
+    ],
+    "exercise": [
+        "**Exercise and your skin:**\n\n"
+        "- 30 min cardio 4x/week boosts blood flow → nutrients reach skin faster, glow improves.\n"
+        "- Sweating clears pore debris — but **wash your face within 30 min** or it clogs pores.\n"
+        "- Wear a clean cotton headband, tie hair back, no makeup during workouts.\n"
+        "- Heavy weightlifting bumps testosterone slightly — fine for most, can flare hormonal acne in a few people.\n"
+        "- Yoga / pilates lower cortisol — best combo for stress-driven skin issues.",
+    ],
+    "general": [
+        "**The 5 lifestyle moves that genuinely change skin:**\n\n"
+        "- **Sleep 7+ hours** — biggest single lever.\n"
+        "- **2.5–3 L water** + omega-3 daily.\n"
+        "- **SPF 50 every morning** — non-negotiable for anti-aging and pigmentation.\n"
+        "- **Cut high-glycemic foods + skim milk** if you have acne.\n"
+        "- **Manage stress** — 10 min breathing or a walk daily.\n\n"
+        "Pick ONE this week. Stack the next one in week 3.",
+        "**A 4-week skin-from-the-inside plan:**\n\n"
+        "- **Week 1**: lock sleep — same wake-up time + caffeine cutoff at 2 PM.\n"
+        "- **Week 2**: hit 2.5 L water daily + add 1 fruit + 1 salad.\n"
+        "- **Week 3**: cut sugary drinks and skim milk for 21 days — note any change.\n"
+        "- **Week 4**: add 20 min daily walk outside + 5 min breathing twice a day.\n\n"
+        "By week 4 most people see visibly less oil, fewer breakouts, less puffiness.",
+    ],
+}
 
 
 def _last_topic(history: List[Dict[str, str]]) -> Tuple[str, str]:
@@ -1723,16 +1843,19 @@ def _generate_doctor_reply(message: str, last_analysis: Dict[str, Any] | None,
         return deep[idx] + "\n\n_Want product picks or to compare with another concern?_"
 
     if intent == "lifestyle":
-        return ("Lifestyle moves that genuinely help skin:\n\n"
-                "- **Water**: 2.5–3 L/day; track it in the daily tracker below.\n"
-                "- **Sleep**: 7–8 hours; collagen rebuilds in deep sleep.\n"
-                "- **Diet**: more omega-3 (walnuts, flax, salmon), antioxidants (berries, leafy greens), less added sugar and dairy if acne-prone.\n"
-                "- **Stress**: cortisol drives oil and inflammation — even 10 min of breathing/walking helps.\n"
-                "- **SPF**: every single morning. This is the single biggest anti-aging move.")
+        topic = (hits or ["general"])[0]
+        # Pick a fresh variant when the same lifestyle topic comes up again
+        repeats = _count_topic_in_history(history, topic)
+        variants = _LIFESTYLE_DEEP.get(topic) or _LIFESTYLE_DEEP["general"]
+        idx = repeats % len(variants)
+        body = variants[idx]
+        tail = "\n\n_Want me to turn this into a daily checklist, or pair it with a routine?_"
+        return body + tail
 
-    fallback = ("I can help with: a specific concern (acne, pigmentation, redness, dryness, oiliness, pores, "
-                "wrinkles, dullness, dark circles, blackheads), an ingredient question (retinol, vitamin C, niacinamide…), "
-                "your routine, or product recommendations. " + reengage)
+    # Rotate the fallback so we don't say the same line every time the user asks
+    # something we don't directly recognise.
+    fb_idx = len([msg for msg in history if msg.get("role") == "assistant"]) % len(_FALLBACK_VARIANTS)
+    fallback = _FALLBACK_VARIANTS[fb_idx] + " " + reengage
     if show_summary:
         return summary + "\n\n" + fallback
     return fallback
